@@ -1,9 +1,14 @@
 import { useRef, useState, type RefObject } from 'react';
+import type { CursorFrameListener } from '../../application/usePracticeSession.ts';
 import {
   SUPPORTED_SCORE_EXTENSIONS,
   type ScoreLoadStatus,
 } from '../../application/useScoreSession.ts';
+import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
+import type { NoteEvaluation } from '../../domain/timing/timingEvaluator.ts';
 import type { ScoreLayoutMode } from '../../infrastructure/score/alphaTabAdapter.ts';
+import type { ScoreVisualLayout } from '../../infrastructure/score/scoreVisualLayout.ts';
+import { ScoreOverlayRenderer } from './ScoreOverlayRenderer.tsx';
 
 interface ScoreViewportProps {
   readonly containerRef: RefObject<HTMLDivElement | null>;
@@ -11,6 +16,13 @@ interface ScoreViewportProps {
   readonly layoutMode: ScoreLayoutMode;
   readonly isRendering: boolean;
   readonly errorMessage: string | null;
+  readonly visualLayout: ScoreVisualLayout | null;
+  readonly timeline: ScoreTimeline | null;
+  readonly evaluations: ReadonlyMap<string, NoteEvaluation>;
+  readonly evaluationVersion: number;
+  readonly isPlaying: boolean;
+  readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
+  readonly onClickMeasure: (measureIndex: number) => void;
   readonly onDropFile: (file: File) => void;
   readonly onLoadSample: () => void;
 }
@@ -21,6 +33,13 @@ export function ScoreViewport({
   layoutMode,
   isRendering,
   errorMessage,
+  visualLayout,
+  timeline,
+  evaluations,
+  evaluationVersion,
+  isPlaying,
+  subscribeToCursorFrame,
+  onClickMeasure,
   onDropFile,
   onLoadSample,
 }: ScoreViewportProps) {
@@ -104,13 +123,45 @@ export function ScoreViewport({
         </div>
       ) : null}
 
-      <div className={`${status === 'empty' ? 'hidden' : 'block'} p-3 sm:p-5`}>
+      <div className={status === 'empty' ? 'invisible h-0 overflow-hidden' : 'block p-3 sm:p-5'}>
         <div
           className={`rounded-xl bg-white p-3 text-slate-900 shadow-lg sm:p-6 ${
             layoutMode === 'horizontal' ? 'overflow-x-auto' : 'overflow-x-hidden'
           }`}
         >
-          <div ref={containerRef} className="min-h-[320px] w-full" />
+          <div className={`relative w-full ${status === 'empty' ? 'h-0' : 'min-h-[320px]'}`}>
+            <div ref={containerRef} className="w-full" />
+            <ScoreOverlayRenderer
+              visualLayout={visualLayout}
+              timeline={timeline}
+              evaluations={evaluations}
+              evaluationVersion={evaluationVersion}
+              subscribeToCursorFrame={subscribeToCursorFrame}
+              isPlaying={isPlaying}
+              onClickMeasure={onClickMeasure}
+            />
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              No tempo
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              Leve desvio
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+              Fora / Miss
+            </span>
+          </div>
+          <span>
+            Clique em qualquer compasso para posicionar | Atalhos: Espaço (Tocar/Pausar), B/V
+            (Bumbo), F/J (Caixa), D (Chimbal), E (HH Aberto), U (Crash)
+          </span>
         </div>
       </div>
     </section>

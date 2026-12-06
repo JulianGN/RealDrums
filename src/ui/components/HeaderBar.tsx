@@ -56,7 +56,7 @@ export function HeaderBar({
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">RealDrums</h1>
             <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300">
-              Etapa 2: Partitura Real
+              Etapa 3: Relógio e Avaliação
             </span>
           </div>
           <p className="text-sm text-slate-400">

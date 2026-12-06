@@ -186,6 +186,7 @@ export function extractRawScoreFromAlphaTab(score: model.Score, trackIndex: numb
               tick: Math.max(0, beat.absolutePlaybackStart),
               durationTicks: Math.max(0, beat.playbackDuration),
               rawMidiNote: resolved.rawMidiNote,
+              sourceNoteId: note.id,
               ...(resolved.articulationName !== undefined
                 ? { articulationName: resolved.articulationName }
                 : {}),

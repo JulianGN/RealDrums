@@ -36,8 +36,8 @@ export const DRUM_PIECE_CATALOG: readonly DrumPieceMetadata[] = [
     label: 'Bumbo',
     shortLabel: 'Bumbo',
     category: 'core',
-    defaultKeyLabel: 'Espaço / B',
-    defaultKeyCodes: ['Space', 'KeyB'],
+    defaultKeyLabel: 'B / V',
+    defaultKeyCodes: ['KeyB', 'KeyV'],
   },
   {
     piece: 'snare',

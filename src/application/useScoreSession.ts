@@ -16,6 +16,10 @@ import {
   SAMPLE_DRUM_FILE_NAME,
   getSampleDrumScoreBytes,
 } from '../infrastructure/score/sampleDrumScore.ts';
+import {
+  buildScoreVisualLayout,
+  type ScoreVisualLayout,
+} from '../infrastructure/score/scoreVisualLayout.ts';
 
 export const SUPPORTED_SCORE_EXTENSIONS = [
   '.gp',
@@ -60,6 +64,7 @@ export interface UseScoreSessionResult {
   readonly zoomScale: number;
   readonly mappingMode: ScoreMappingMode;
   readonly timeline: ScoreTimeline | null;
+  readonly visualLayout: ScoreVisualLayout | null;
   readonly isRendering: boolean;
   readonly loadFile: (file: File) => Promise<void>;
   readonly loadSampleScore: () => void;
@@ -86,6 +91,7 @@ export function useScoreSession(): UseScoreSessionResult {
   const [zoomScale, setZoomScaleState] = useState<number>(1.0);
   const [mappingMode, setMappingModeState] = useState<ScoreMappingMode>('grouped');
   const [timeline, setTimeline] = useState<ScoreTimeline | null>(null);
+  const [visualLayout, setVisualLayout] = useState<ScoreVisualLayout | null>(null);
   const [isRendering, setIsRendering] = useState<boolean>(false);
 
   useEffect(() => {
@@ -128,8 +134,20 @@ export function useScoreSession(): UseScoreSessionResult {
       }
     });
 
+    const syncVisualLayout = () => {
+      const nextLayout = buildScoreVisualLayout(adapter.getBoundsLookup());
+      if (nextLayout) {
+        setVisualLayout(nextLayout);
+      }
+    };
+
     const unsubRendered = adapter.onRenderFinished(() => {
       setIsRendering(false);
+      syncVisualLayout();
+    });
+
+    const unsubPostRendered = adapter.onPostRenderFinished(() => {
+      syncVisualLayout();
     });
 
     const unsubError = adapter.onError((error) => {
@@ -142,6 +160,7 @@ export function useScoreSession(): UseScoreSessionResult {
 
     return () => {
       unsubError();
+      unsubPostRendered();
       unsubRendered();
       unsubLoaded();
       adapter.destroy();
@@ -190,7 +209,9 @@ export function useScoreSession(): UseScoreSessionResult {
     setStatus('loading');
     setIsRendering(true);
     setErrorMessage(null);
-    adapter.loadBytes(getSampleDrumScoreBytes());
+    window.requestAnimationFrame(() => {
+      adapterRef.current?.loadBytes(getSampleDrumScoreBytes());
+    });
   }, []);
 
   const selectTrack = useCallback((trackIndex: number) => {
@@ -266,6 +287,7 @@ export function useScoreSession(): UseScoreSessionResult {
     zoomScale,
     mappingMode,
     timeline,
+    visualLayout,
     isRendering,
     loadFile,
     loadSampleScore,

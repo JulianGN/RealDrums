@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DrumHitSource } from '../domain/drum/drumHit.ts';
+import type { DrumHit, DrumHitSource } from '../domain/drum/drumHit.ts';
 import { DRUM_PIECES, type DrumPiece } from '../domain/drum/drumPiece.ts';
 import { DEFAULT_GM_PAD_MAP } from '../domain/drum/padMapping.ts';
 import { RetriggerFilter } from '../domain/drum/retriggerFilter.ts';
@@ -43,6 +43,7 @@ export interface UseDrumInputResult {
     source?: Extract<DrumHitSource, 'keyboard' | 'pad-ui'>,
   ) => void;
   readonly clearFeed: () => void;
+  readonly subscribeToHits: (listener: (hit: DrumHit) => void) => () => void;
 }
 
 /** Coordena entrada Web MIDI e simulador em uma interface reativa única para a UI. */
@@ -73,6 +74,7 @@ export function useDrumInput(): UseDrumInputResult {
   const lastAcceptedTimestampRef = useRef<number | null>(null);
   const feedSeqRef = useRef<number>(0);
   const flashTimersRef = useRef<Map<DrumPiece, number>>(new Map());
+  const hitSubscribersRef = useRef<Set<(hit: DrumHit) => void>>(new Set());
 
   const flashPiece = useCallback((piece: DrumPiece) => {
     const existingTimer = flashTimersRef.current.get(piece);
@@ -107,6 +109,10 @@ export function useDrumInput(): UseDrumInputResult {
       let deltaFromPrevMs: number | null = null;
 
       if (event.kind === 'hit') {
+        for (const subscriber of hitSubscribersRef.current) {
+          subscriber(event.hit);
+        }
+
         const previousTimestamp = lastAcceptedTimestampRef.current;
         if (previousTimestamp !== null) {
           deltaFromPrevMs = Math.max(0, event.hit.timestampMs - previousTimestamp);
@@ -213,6 +219,13 @@ export function useDrumInput(): UseDrumInputResult {
     });
   }, []);
 
+  const subscribeToHits = useCallback((listener: (hit: DrumHit) => void) => {
+    hitSubscribersRef.current.add(listener);
+    return () => {
+      hitSubscribersRef.current.delete(listener);
+    };
+  }, []);
+
   return {
     midiState,
     selectedDeviceId,
@@ -229,5 +242,6 @@ export function useDrumInput(): UseDrumInputResult {
     setSimulatedVelocity,
     triggerSimulatedHit,
     clearFeed,
+    subscribeToHits,
   };
 }

@@ -21,6 +21,7 @@ export const RawScoreNoteSchema = z.object({
   tick: z.number().finite().min(0),
   durationTicks: z.number().finite().min(0),
   rawMidiNote: z.number().int().min(0).max(127),
+  sourceNoteId: z.number().int().optional(),
   articulationName: z.string().min(1).optional(),
   isGhost: z.boolean(),
   isAccent: z.boolean(),
@@ -65,6 +66,7 @@ export interface ExpectedDrumNote {
   readonly durationMs: number;
   readonly piece: DrumPiece;
   readonly rawMidiNote: number;
+  readonly sourceNoteId?: number;
   readonly articulationName?: string;
   readonly isGhost: boolean;
   readonly isAccent: boolean;
@@ -232,6 +234,7 @@ export class ScoreTimeline {
         durationMs: Math.max(0, endTimeMs - targetTimeMs),
         piece,
         rawMidiNote: rawNote.rawMidiNote,
+        ...(rawNote.sourceNoteId !== undefined ? { sourceNoteId: rawNote.sourceNoteId } : {}),
         ...(rawNote.articulationName !== undefined
           ? { articulationName: rawNote.articulationName }
           : {}),

@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useRef } from 'react';
+import type { CursorFrameListener } from '../../application/usePracticeSession.ts';
+import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
+import type { NoteEvaluation } from '../../domain/timing/timingEvaluator.ts';
+import type { ScoreVisualLayout } from '../../infrastructure/score/scoreVisualLayout.ts';
+
+interface ScoreOverlayRendererProps {
+  readonly visualLayout: ScoreVisualLayout | null;
+  readonly timeline: ScoreTimeline | null;
+  readonly evaluations: ReadonlyMap<string, NoteEvaluation>;
+  readonly evaluationVersion: number;
+  readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
+  readonly isPlaying: boolean;
+  readonly onClickMeasure: (measureIndex: number) => void;
+}
+
+interface EvaluatedNoteMarker {
+  readonly noteId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly color: string;
+  readonly fill: string;
+  readonly isMiss: boolean;
+  readonly directionArrow: '<' | '>' | null;
+}
+
+function getMarkerAppearance(evaluation: NoteEvaluation): {
+  readonly color: string;
+  readonly fill: string;
+  readonly isMiss: boolean;
+  readonly directionArrow: '<' | '>' | null;
+} {
+  if (evaluation.status === 'perfect') {
+    return {
+      color: '#10b981',
+      fill: 'rgba(16, 185, 129, 0.22)',
+      isMiss: false,
+      directionArrow: null,
+    };
+  }
+
+  if (evaluation.status === 'miss') {
+    return {
+      color: '#f43f5e',
+      fill: 'rgba(244, 63, 94, 0.16)',
+      isMiss: true,
+      directionArrow: null,
+    };
+  }
+
+  if (evaluation.withinTolerance) {
+    return {
+      color: '#f59e0b',
+      fill: 'rgba(245, 158, 11, 0.2)',
+      isMiss: false,
+      directionArrow: null,
+    };
+  }
+
+  return {
+    color: '#ef4444',
+    fill: 'rgba(239, 68, 68, 0.2)',
+    isMiss: false,
+    directionArrow: evaluation.status === 'early' ? '<' : '>',
+  };
+}
+
+export function ScoreOverlayRenderer({
+  visualLayout,
+  timeline,
+  evaluations,
+  evaluationVersion,
+  subscribeToCursorFrame,
+  isPlaying,
+  onClickMeasure,
+}: ScoreOverlayRendererProps) {
+  const cursorLineRef = useRef<SVGLineElement | null>(null);
+  const activeMeasureRectRef = useRef<SVGRectElement | null>(null);
+  const lastScrolledKeyRef = useRef<string>('');
+
+  const measureBoxByIndex = useMemo(() => {
+    const map = new Map<
+      number,
+      { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+    >();
+    if (!visualLayout) {
+      return map;
+    }
+    for (const box of visualLayout.measureBoxes) {
+      map.set(box.measureIndex, box);
+    }
+    return map;
+  }, [visualLayout]);
+
+  const markers = useMemo<readonly EvaluatedNoteMarker[]>(() => {
+    if (!visualLayout || !timeline) {
+      return [];
+    }
+
+    const result: EvaluatedNoteMarker[] = [];
+    for (const note of timeline.notes) {
+      if (note.sourceNoteId === undefined) {
+        continue;
+      }
+
+      const evaluation = evaluations.get(note.id);
+      if (!evaluation || evaluation.status === 'pending') {
+        continue;
+      }
+
+      const rect = visualLayout.noteBoundsBySourceId.get(note.sourceNoteId);
+      if (!rect) {
+        continue;
+      }
+
+      const style = getMarkerAppearance(evaluation);
+      result.push({
+        noteId: note.id,
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        color: style.color,
+        fill: style.fill,
+        isMiss: style.isMiss,
+        directionArrow: style.directionArrow,
+      });
+    }
+
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visualLayout, timeline, evaluations, evaluationVersion]);
+
+  useEffect(() => {
+    return subscribeToCursorFrame((frame) => {
+      const cursorEl = cursorLineRef.current;
+      const measureEl = activeMeasureRectRef.current;
+      const cursor = frame.cursor;
+
+      if (!cursorEl || !measureEl) {
+        return;
+      }
+
+      if (!cursor) {
+        cursorEl.style.opacity = '0';
+        measureEl.style.opacity = '0';
+        return;
+      }
+
+      cursorEl.setAttribute('x1', cursor.x.toFixed(1));
+      cursorEl.setAttribute('x2', cursor.x.toFixed(1));
+      cursorEl.setAttribute('y1', cursor.y.toFixed(1));
+      cursorEl.setAttribute('y2', (cursor.y + cursor.height).toFixed(1));
+      cursorEl.style.opacity = '1';
+
+      const box = measureBoxByIndex.get(cursor.measureIndex);
+      if (box) {
+        measureEl.setAttribute('x', box.x.toFixed(1));
+        measureEl.setAttribute('y', box.y.toFixed(1));
+        measureEl.setAttribute('width', box.w.toFixed(1));
+        measureEl.setAttribute('height', box.h.toFixed(1));
+        measureEl.style.opacity = '1';
+      } else {
+        measureEl.style.opacity = '0';
+      }
+
+      if (isPlaying) {
+        const scrollKey = `${cursor.measureIndex}:${Math.round(cursor.y)}`;
+        if (scrollKey !== lastScrolledKeyRef.current) {
+          lastScrolledKeyRef.current = scrollKey;
+          cursorEl.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+            inline: 'center',
+          });
+        }
+      } else {
+        lastScrolledKeyRef.current = '';
+      }
+    });
+  }, [subscribeToCursorFrame, measureBoxByIndex, isPlaying]);
+
+  if (!visualLayout || visualLayout.width <= 0 || visualLayout.height <= 0) {
+    return null;
+  }
+
+  return (
+    <svg
+      width={visualLayout.width}
+      height={visualLayout.height}
+      viewBox={`0 0 ${visualLayout.width} ${visualLayout.height}`}
+      className="pointer-events-none absolute top-0 left-0 z-10 overflow-visible"
+      aria-hidden="true"
+    >
+      {visualLayout.measureBoxes.map((box) => (
+        <rect
+          key={`measure-hit-${box.measureIndex}`}
+          x={box.x}
+          y={box.y}
+          width={box.w}
+          height={box.h}
+          fill="transparent"
+          className="pointer-events-auto cursor-pointer transition-colors hover:fill-sky-500/5"
+          onClick={() => onClickMeasure(box.measureIndex)}
+        >
+          <title>{`Ir para o compasso ${box.measureIndex + 1}`}</title>
+        </rect>
+      ))}
+
+      <rect
+        ref={activeMeasureRectRef}
+        x={0}
+        y={0}
+        width={0}
+        height={0}
+        rx={4}
+        fill="rgba(14, 165, 233, 0.08)"
+        stroke="rgba(14, 165, 233, 0.32)"
+        strokeWidth={1}
+        style={{ opacity: 0 }}
+      />
+
+      {markers.map((marker) => {
+        const cx = marker.x + marker.w / 2;
+        const cy = marker.y + marker.h / 2;
+        const rx = Math.max(7, marker.w * 0.72);
+        const ry = Math.max(7, marker.h * 0.72);
+
+        return (
+          <g key={marker.noteId}>
+            <ellipse
+              cx={cx}
+              cy={cy}
+              rx={rx}
+              ry={ry}
+              fill={marker.fill}
+              stroke={marker.color}
+              strokeWidth={1.8}
+            />
+            {marker.isMiss ? (
+              <>
+                <line
+                  x1={cx - 4}
+                  y1={cy - 4}
+                  x2={cx + 4}
+                  y2={cy + 4}
+                  stroke={marker.color}
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={cx + 4}
+                  y1={cy - 4}
+                  x2={cx - 4}
+                  y2={cy + 4}
+                  stroke={marker.color}
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                />
+              </>
+            ) : null}
+            {marker.directionArrow ? (
+              <text
+                x={marker.directionArrow === '<' ? cx - rx - 6 : cx + rx + 6}
+                y={cy + 3}
+                textAnchor="middle"
+                fontSize={10}
+                fontWeight="bold"
+                fill={marker.color}
+              >
+                {marker.directionArrow}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+
+      <line
+        ref={cursorLineRef}
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={0}
+        stroke="#0284c7"
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        style={{ opacity: 0 }}
+      />
+    </svg>
+  );
+}

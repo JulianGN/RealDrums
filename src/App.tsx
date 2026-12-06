@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDrumInput } from './application/useDrumInput.ts';
+import { usePracticeSession } from './application/usePracticeSession.ts';
 import { useScoreSession } from './application/useScoreSession.ts';
 import { DrumSimulatorGrid } from './ui/components/DrumSimulatorGrid.tsx';
 import { HeaderBar, type AppTab } from './ui/components/HeaderBar.tsx';
@@ -8,6 +9,7 @@ import { MidiStatusPanel } from './ui/components/MidiStatusPanel.tsx';
 import { ScoreToolbar } from './ui/components/ScoreToolbar.tsx';
 import { ScoreViewport } from './ui/components/ScoreViewport.tsx';
 import { TimelineInspector } from './ui/components/TimelineInspector.tsx';
+import { TransportBar } from './ui/components/TransportBar.tsx';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('score');
@@ -29,9 +31,57 @@ export function App() {
     setSimulatedVelocity,
     triggerSimulatedHit,
     clearFeed,
+    subscribeToHits,
   } = useDrumInput();
 
   const scoreSession = useScoreSession();
+
+  const practiceSession = usePracticeSession({
+    timeline: scoreSession.timeline,
+    visualLayout: scoreSession.visualLayout,
+    subscribeToHits,
+  });
+
+  const { playbackState, pause, play } = practiceSession;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat) {
+        return;
+      }
+      if (event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      if (activeTab !== 'score' || scoreSession.status !== 'ready' || scoreSession.isRendering) {
+        return;
+      }
+
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tagName = target.tagName;
+        if (
+          target.isContentEditable ||
+          tagName === 'INPUT' ||
+          tagName === 'TEXTAREA' ||
+          tagName === 'SELECT'
+        ) {
+          return;
+        }
+      }
+
+      event.preventDefault();
+      if (playbackState === 'playing' || playbackState === 'counting_in') {
+        pause();
+      } else {
+        void play();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeTab, scoreSession.status, scoreSession.isRendering, playbackState, pause, play]);
 
   const connectedDeviceCount = midiState.devices.filter(
     (device) => device.state === 'connected',
@@ -71,12 +121,52 @@ export function App() {
             onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
           />
 
+          {scoreSession.status === 'ready' && scoreSession.timeline ? (
+            <TransportBar
+              disabled={scoreSession.isRendering}
+              playbackState={practiceSession.playbackState}
+              countInBars={practiceSession.countInBars}
+              countInProgress={practiceSession.countInProgress}
+              totalMeasures={scoreSession.timeline.measures.length}
+              currentMeasureIndex={practiceSession.currentMeasureIndex}
+              currentTimeMs={practiceSession.currentTimeMs}
+              totalDurationMs={scoreSession.timeline.getTotalDurationMs()}
+              playbackRate={practiceSession.playbackRate}
+              effectiveBpm={practiceSession.effectiveBpm}
+              offsetMs={practiceSession.offsetMs}
+              metronomeMuted={practiceSession.metronomeMuted}
+              metronomeVolume={practiceSession.metronomeVolume}
+              perfectWindowMs={practiceSession.perfectWindowMs}
+              toleranceWindowMs={practiceSession.toleranceWindowMs}
+              summary={practiceSession.summary}
+              onPlay={() => {
+                void practiceSession.play();
+              }}
+              onPause={practiceSession.pause}
+              onStop={practiceSession.stop}
+              onChangeCountInBars={practiceSession.setCountInBars}
+              onChangePlaybackRate={practiceSession.setPlaybackRate}
+              onChangeManualBpm={practiceSession.setManualBpm}
+              onChangeOffsetMs={practiceSession.setOffsetMs}
+              onToggleMetronomeMute={practiceSession.setMetronomeMuted}
+              onChangeMetronomeVolume={practiceSession.setMetronomeVolume}
+              onChangeTolerance={practiceSession.setToleranceWindows}
+            />
+          ) : null}
+
           <ScoreViewport
             containerRef={scoreSession.containerRef}
             status={scoreSession.status}
             layoutMode={scoreSession.layoutMode}
             isRendering={scoreSession.isRendering}
             errorMessage={scoreSession.errorMessage}
+            visualLayout={scoreSession.visualLayout}
+            timeline={scoreSession.timeline}
+            evaluations={practiceSession.evaluations}
+            evaluationVersion={practiceSession.evaluationVersion}
+            isPlaying={practiceSession.playbackState === 'playing'}
+            subscribeToCursorFrame={practiceSession.subscribeToCursorFrame}
+            onClickMeasure={practiceSession.seekToMeasure}
             onDropFile={(file) => {
               void scoreSession.loadFile(file);
             }}

@@ -1,4 +1,4 @@
-import { AlphaTabApi, LayoutMode, Settings, model } from '@coderline/alphatab';
+import { AlphaTabApi, LayoutMode, Settings, model, rendering } from '@coderline/alphatab';
 
 export type ScoreLayoutMode = 'page' | 'horizontal';
 
@@ -18,6 +18,7 @@ export class AlphaTabAdapter {
     settings.core.fontDirectory = `${import.meta.env.BASE_URL}font/`;
     settings.core.useWorkers = true;
     settings.core.enableLazyLoading = false;
+    settings.core.includeNoteBounds = true;
     settings.display.layoutMode = toAlphaTabLayoutMode(initialOptions?.layoutMode ?? 'page');
     settings.display.scale = initialOptions?.scale ?? 1.0;
     settings.player.enablePlayer = false;
@@ -61,6 +62,18 @@ export class AlphaTabAdapter {
     return this.api.renderFinished.on(() => {
       listener();
     });
+  }
+
+  /** Registra ouvinte chamado após o término completo de renderização e boundsLookup. */
+  onPostRenderFinished(listener: () => void): () => void {
+    return this.api.postRenderFinished.on(() => {
+      listener();
+    });
+  }
+
+  /** Retorna o lookup de coordenadas visuais das barras, tempos e cabeças de nota. */
+  getBoundsLookup(): rendering.BoundsLookup | null {
+    return this.api.boundsLookup;
   }
 
   /** Registra ouvinte para erros de parsing ou renderização do alphaTab. */
