@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { CursorFrameListener } from '../../application/usePracticeSession.ts';
+import type { CountInProgress, CursorFrameListener } from '../../application/usePracticeSession.ts';
 import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
 import type { NoteEvaluation } from '../../domain/timing/timingEvaluator.ts';
 import type { ScoreVisualLayout } from '../../infrastructure/score/scoreVisualLayout.ts';
+
+export interface LoopMeasureRange {
+  readonly startMeasureIndex: number;
+  readonly endMeasureIndex: number;
+}
 
 interface ScoreOverlayRendererProps {
   readonly visualLayout: ScoreVisualLayout | null;
   readonly timeline: ScoreTimeline | null;
   readonly evaluations: ReadonlyMap<string, NoteEvaluation>;
   readonly evaluationVersion: number;
+  readonly loopRange: LoopMeasureRange | null;
+  readonly countInProgress: CountInProgress | null;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
   readonly isPlaying: boolean;
   readonly onClickMeasure: (measureIndex: number) => void;
@@ -72,13 +79,21 @@ export function ScoreOverlayRenderer({
   timeline,
   evaluations,
   evaluationVersion,
+  loopRange,
+  countInProgress,
   subscribeToCursorFrame,
   isPlaying,
   onClickMeasure,
 }: ScoreOverlayRendererProps) {
   const cursorLineRef = useRef<SVGLineElement | null>(null);
   const activeMeasureRectRef = useRef<SVGRectElement | null>(null);
+  const countInGroupRef = useRef<SVGGElement | null>(null);
+  const countInMeasureTrackRef = useRef<SVGRectElement | null>(null);
+  const countInMeasureFillRef = useRef<SVGRectElement | null>(null);
+  const countInPillGroupRef = useRef<SVGGElement | null>(null);
+  const countInPillFillRef = useRef<SVGRectElement | null>(null);
   const lastScrolledKeyRef = useRef<string>('');
+  const didScrollForCountInRef = useRef<boolean>(false);
 
   const measureBoxByIndex = useMemo(() => {
     const map = new Map<
@@ -134,10 +149,19 @@ export function ScoreOverlayRenderer({
   }, [visualLayout, timeline, evaluations, evaluationVersion]);
 
   useEffect(() => {
+    const svgWidth = visualLayout?.width ?? 0;
+
     return subscribeToCursorFrame((frame) => {
       const cursorEl = cursorLineRef.current;
       const measureEl = activeMeasureRectRef.current;
+      const countInGroupEl = countInGroupRef.current;
+      const countInTrackEl = countInMeasureTrackRef.current;
+      const countInFillEl = countInMeasureFillRef.current;
+      const countInPillEl = countInPillGroupRef.current;
+      const countInPillFillEl = countInPillFillRef.current;
+
       const cursor = frame.cursor;
+      const countIn = frame.countIn;
 
       if (!cursorEl || !measureEl) {
         return;
@@ -146,6 +170,10 @@ export function ScoreOverlayRenderer({
       if (!cursor) {
         cursorEl.style.opacity = '0';
         measureEl.style.opacity = '0';
+        if (countInGroupEl) {
+          countInGroupEl.style.opacity = '0';
+        }
+        didScrollForCountInRef.current = false;
         return;
       }
 
@@ -153,9 +181,12 @@ export function ScoreOverlayRenderer({
       cursorEl.setAttribute('x2', cursor.x.toFixed(1));
       cursorEl.setAttribute('y1', cursor.y.toFixed(1));
       cursorEl.setAttribute('y2', (cursor.y + cursor.height).toFixed(1));
-      cursorEl.style.opacity = '1';
+      cursorEl.style.opacity = countIn
+        ? (0.45 + 0.55 * (1 - countIn.beatProgress)).toFixed(2)
+        : '1';
 
-      const box = measureBoxByIndex.get(cursor.measureIndex);
+      const targetMeasureIdx = countIn ? countIn.targetMeasureIndex : cursor.measureIndex;
+      const box = measureBoxByIndex.get(targetMeasureIdx);
       if (box) {
         measureEl.setAttribute('x', box.x.toFixed(1));
         measureEl.setAttribute('y', box.y.toFixed(1));
@@ -164,6 +195,51 @@ export function ScoreOverlayRenderer({
         measureEl.style.opacity = '1';
       } else {
         measureEl.style.opacity = '0';
+      }
+
+      if (countIn && countInGroupEl && countInTrackEl && countInFillEl && countInPillEl) {
+        countInGroupEl.style.opacity = '1';
+
+        if (box) {
+          const trackY = Math.max(2, box.y - 8);
+          countInTrackEl.setAttribute('x', box.x.toFixed(1));
+          countInTrackEl.setAttribute('y', trackY.toFixed(1));
+          countInTrackEl.setAttribute('width', box.w.toFixed(1));
+
+          countInFillEl.setAttribute('x', box.x.toFixed(1));
+          countInFillEl.setAttribute('y', trackY.toFixed(1));
+          countInFillEl.setAttribute('width', Math.max(0, box.w * countIn.progress).toFixed(1));
+        }
+
+        const pillWidth = 172;
+        const pillX = Math.max(4, Math.min(Math.max(4, svgWidth - pillWidth - 4), cursor.x - 14));
+        const pillY = Math.max(4, cursor.y - 44);
+        countInPillEl.setAttribute(
+          'transform',
+          `translate(${pillX.toFixed(1)}, ${pillY.toFixed(1)})`,
+        );
+
+        if (countInPillFillEl) {
+          const innerBarMaxWidth = 152;
+          countInPillFillEl.setAttribute(
+            'width',
+            Math.max(0, innerBarMaxWidth * countIn.progress).toFixed(1),
+          );
+        }
+
+        if (!didScrollForCountInRef.current) {
+          didScrollForCountInRef.current = true;
+          cursorEl.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+            inline: 'center',
+          });
+        }
+      } else {
+        didScrollForCountInRef.current = false;
+        if (countInGroupEl) {
+          countInGroupEl.style.opacity = '0';
+        }
       }
 
       if (isPlaying) {
@@ -180,11 +256,15 @@ export function ScoreOverlayRenderer({
         lastScrolledKeyRef.current = '';
       }
     });
-  }, [subscribeToCursorFrame, measureBoxByIndex, isPlaying]);
+  }, [subscribeToCursorFrame, measureBoxByIndex, isPlaying, visualLayout?.width]);
 
   if (!visualLayout || visualLayout.width <= 0 || visualLayout.height <= 0) {
     return null;
   }
+
+  const beatsPerBar = countInProgress?.beatsPerBar ?? 4;
+  const activeBeatInBar = countInProgress?.beatInBar ?? 1;
+  const dotSpacing = Math.min(18, Math.floor(104 / Math.max(1, beatsPerBar)));
 
   return (
     <svg
@@ -194,20 +274,30 @@ export function ScoreOverlayRenderer({
       className="pointer-events-none absolute top-0 left-0 z-10 overflow-visible"
       aria-hidden="true"
     >
-      {visualLayout.measureBoxes.map((box) => (
-        <rect
-          key={`measure-hit-${box.measureIndex}`}
-          x={box.x}
-          y={box.y}
-          width={box.w}
-          height={box.h}
-          fill="transparent"
-          className="pointer-events-auto cursor-pointer transition-colors hover:fill-sky-500/5"
-          onClick={() => onClickMeasure(box.measureIndex)}
-        >
-          <title>{`Ir para o compasso ${box.measureIndex + 1}`}</title>
-        </rect>
-      ))}
+      {visualLayout.measureBoxes.map((box) => {
+        const isInLoop =
+          loopRange !== null &&
+          box.measureIndex >= loopRange.startMeasureIndex &&
+          box.measureIndex <= loopRange.endMeasureIndex;
+
+        return (
+          <rect
+            key={`measure-hit-${box.measureIndex}`}
+            x={box.x}
+            y={box.y}
+            width={box.w}
+            height={box.h}
+            fill={isInLoop ? 'rgba(99, 102, 241, 0.08)' : 'transparent'}
+            stroke={isInLoop ? 'rgba(99, 102, 241, 0.45)' : 'none'}
+            strokeDasharray={isInLoop ? '4 3' : undefined}
+            strokeWidth={isInLoop ? 1.2 : 0}
+            className="pointer-events-auto cursor-pointer transition-colors hover:fill-sky-500/5"
+            onClick={() => onClickMeasure(box.measureIndex)}
+          >
+            <title>{`Ir para o compasso ${box.measureIndex + 1}`}</title>
+          </rect>
+        );
+      })}
 
       <rect
         ref={activeMeasureRectRef}
@@ -288,6 +378,81 @@ export function ScoreOverlayRenderer({
         strokeLinecap="round"
         style={{ opacity: 0 }}
       />
+
+      <g ref={countInGroupRef} style={{ opacity: 0 }}>
+        <rect
+          ref={countInMeasureTrackRef}
+          x={0}
+          y={0}
+          width={0}
+          height={5}
+          rx={2.5}
+          fill="rgba(14, 165, 233, 0.22)"
+        />
+        <rect
+          ref={countInMeasureFillRef}
+          x={0}
+          y={0}
+          width={0}
+          height={5}
+          rx={2.5}
+          fill="#0284c7"
+        />
+
+        <g ref={countInPillGroupRef} transform="translate(0, 0)">
+          <rect
+            x={0}
+            y={0}
+            width={172}
+            height={34}
+            rx={10}
+            fill="#0f172a"
+            stroke="#38bdf8"
+            strokeWidth={1.5}
+          />
+          <text
+            x={14}
+            y={19}
+            fontSize={13}
+            fontWeight="bold"
+            fill="#38bdf8"
+            fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          >
+            {activeBeatInBar}
+          </text>
+          <text x={28} y={18} fontSize={10} fill="#cbd5e1">
+            {countInProgress
+              ? `/${beatsPerBar} (${countInProgress.remainingSeconds.toFixed(1)}s)`
+              : ''}
+          </text>
+
+          {Array.from({ length: beatsPerBar }, (_, idx) => {
+            const beatNum = idx + 1;
+            const isPastOrCurrent = beatNum <= activeBeatInBar;
+            const isCurrent = beatNum === activeBeatInBar;
+            return (
+              <circle
+                key={`count-dot-${beatNum}`}
+                cx={92 + idx * dotSpacing}
+                cy={14}
+                r={isCurrent ? 4.5 : 3.5}
+                fill={isCurrent ? '#10b981' : isPastOrCurrent ? '#38bdf8' : '#334155'}
+              />
+            );
+          })}
+
+          <rect x={10} y={26} width={152} height={3} rx={1.5} fill="#1e293b" />
+          <rect
+            ref={countInPillFillRef}
+            x={10}
+            y={26}
+            width={0}
+            height={3}
+            rx={1.5}
+            fill="#38bdf8"
+          />
+        </g>
+      </g>
     </svg>
   );
 }

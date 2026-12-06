@@ -2,7 +2,14 @@ import { useState } from 'react';
 import type {
   CountInProgress,
   PracticePlaybackState,
+  RewindBannerState,
 } from '../../application/usePracticeSession.ts';
+import type {
+  MaxRepeatsAction,
+  PassageStrategy,
+  RewindMode,
+  RewindPolicyConfig,
+} from '../../domain/timing/rewindPolicy.ts';
 import type { TimingSessionSummary } from '../../domain/timing/timingEvaluator.ts';
 
 interface TransportBarProps {
@@ -21,6 +28,8 @@ interface TransportBarProps {
   readonly metronomeVolume: number;
   readonly perfectWindowMs: number;
   readonly toleranceWindowMs: number;
+  readonly rewindConfig: RewindPolicyConfig;
+  readonly rewindBanner: RewindBannerState | null;
   readonly summary: TimingSessionSummary;
   readonly onPlay: () => void;
   readonly onPause: () => void;
@@ -32,6 +41,9 @@ interface TransportBarProps {
   readonly onToggleMetronomeMute: (muted: boolean) => void;
   readonly onChangeMetronomeVolume: (volume: number) => void;
   readonly onChangeTolerance: (perfectMs: number, toleranceMs: number) => void;
+  readonly onToggleRewindEnabled: () => void;
+  readonly onUpdateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
+  readonly onDismissRewindBanner: () => void;
 }
 
 function formatClockMs(ms: number): string {
@@ -88,6 +100,8 @@ export function TransportBar({
   metronomeVolume,
   perfectWindowMs,
   toleranceWindowMs,
+  rewindConfig,
+  rewindBanner,
   summary,
   onPlay,
   onPause,
@@ -99,13 +113,24 @@ export function TransportBar({
   onToggleMetronomeMute,
   onChangeMetronomeVolume,
   onChangeTolerance,
+  onToggleRewindEnabled,
+  onUpdateRewindConfig,
+  onDismissRewindBanner,
 }: TransportBarProps) {
   const [showCalibration, setShowCalibration] = useState(false);
+  const [showRewindSettings, setShowRewindSettings] = useState(false);
 
   const isPlaying = playbackState === 'playing';
   const isCountingIn = playbackState === 'counting_in';
   const speedPercent = Math.round(playbackRate * 100);
   const lastHitBadge = formatLastHitLabel(summary);
+  const measureIndices = Array.from({ length: Math.max(1, totalMeasures) }, (_, index) => index);
+
+  const rewindButtonLabel = !rewindConfig.enabled
+    ? 'Retorno Auto: Off'
+    : rewindConfig.mode === 'measure'
+      ? 'Retorno Auto: Compasso'
+      : 'Retorno Auto: Trecho';
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
@@ -148,7 +173,7 @@ export function TransportBar({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
             <label htmlFor="count-in-select" className="text-slate-400">
               Contagem
@@ -167,6 +192,7 @@ export function TransportBar({
               <option value={4}>4 compassos</option>
             </select>
           </div>
+
           <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
             <span className="text-slate-400">Vel.</span>
             {[0.5, 0.75, 1.0].map((preset) => (
@@ -240,6 +266,31 @@ export function TransportBar({
             />
           </div>
 
+          <div className="flex items-center overflow-hidden rounded-xl border border-slate-700 bg-slate-800 text-xs">
+            <button
+              type="button"
+              onClick={onToggleRewindEnabled}
+              className={`cursor-pointer px-3 py-1.5 font-semibold transition ${
+                rewindConfig.enabled
+                  ? 'bg-indigo-500/30 text-indigo-100 hover:bg-indigo-500/40'
+                  : 'text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {rewindButtonLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRewindSettings((prev) => !prev)}
+              className={`cursor-pointer border-l border-slate-700 px-2.5 py-1.5 font-medium transition ${
+                showRewindSettings
+                  ? 'bg-indigo-500/20 text-indigo-200'
+                  : 'text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+              }`}
+            >
+              Config.
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowCalibration((prev) => !prev)}
@@ -263,6 +314,25 @@ export function TransportBar({
           <span className="font-mono font-bold text-sky-300">
             Iniciando em {countInProgress.remainingSeconds.toFixed(1)} s
           </span>
+        </div>
+      ) : null}
+
+      {rewindBanner ? (
+        <div
+          className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs ${
+            rewindBanner.kind === 'max_repeats_paused'
+              ? 'border-amber-500/40 bg-amber-500/15 text-amber-100'
+              : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-100'
+          }`}
+        >
+          <span className="font-medium">{rewindBanner.message}</span>
+          <button
+            type="button"
+            onClick={onDismissRewindBanner}
+            className="cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-white/10"
+          >
+            Fechar
+          </button>
         </div>
       ) : null}
 
@@ -300,6 +370,199 @@ export function TransportBar({
           <span className={`font-semibold ${lastHitBadge.toneClass}`}>{lastHitBadge.text}</span>
         </div>
       </div>
+
+      {showRewindSettings ? (
+        <div className="mt-3 grid gap-3 border-t border-slate-800/80 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="mb-2 font-medium text-slate-300">Modo de retorno</div>
+            <div className="flex flex-col gap-2">
+              <select
+                aria-label="Modo de retorno"
+                value={rewindConfig.mode}
+                onChange={(event) =>
+                  onUpdateRewindConfig({ mode: event.target.value as RewindMode })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+              >
+                <option value="measure">Compasso atual</option>
+                <option value="passage">Trecho maior</option>
+              </select>
+
+              {rewindConfig.mode === 'passage' ? (
+                <select
+                  aria-label="Estratégia de trecho"
+                  value={rewindConfig.passageStrategy}
+                  onChange={(event) =>
+                    onUpdateRewindConfig({
+                      passageStrategy: event.target.value as PassageStrategy,
+                    })
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                >
+                  <option value="lookback">Recuar N compassos</option>
+                  <option value="loop_ab">Trecho A/B fixo</option>
+                </select>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="mb-2 font-medium text-slate-300">
+              {rewindConfig.mode === 'measure'
+                ? 'Regra do compasso'
+                : rewindConfig.passageStrategy === 'lookback'
+                  ? 'Compassos a recuar'
+                  : 'Intervalo A/B'}
+            </div>
+
+            {rewindConfig.mode === 'measure' ? (
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Volta ao início do compasso do erro (ou ao anterior se o erro ocorrer nos primeiros{' '}
+                {rewindConfig.earlyMeasureGraceMs} ms).
+              </p>
+            ) : rewindConfig.passageStrategy === 'lookback' ? (
+              <select
+                aria-label="Quantidade de compassos a recuar"
+                value={rewindConfig.lookbackMeasures}
+                onChange={(event) =>
+                  onUpdateRewindConfig({ lookbackMeasures: Number(event.target.value) })
+                }
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+              >
+                <option value={1}>Recuar 1 compasso</option>
+                <option value={2}>Recuar 2 compassos</option>
+                <option value={3}>Recuar 3 compassos</option>
+                <option value={4}>Recuar 4 compassos</option>
+              </select>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  aria-label="Compasso inicial A"
+                  value={rewindConfig.loopStartMeasureIndex}
+                  onChange={(event) =>
+                    onUpdateRewindConfig({ loopStartMeasureIndex: Number(event.target.value) })
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                >
+                  {measureIndices.map((idx) => (
+                    <option key={`a-${idx}`} value={idx}>
+                      A: Comp. {idx + 1}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Compasso final B"
+                  value={rewindConfig.loopEndMeasureIndex}
+                  onChange={(event) =>
+                    onUpdateRewindConfig({ loopEndMeasureIndex: Number(event.target.value) })
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                >
+                  {measureIndices
+                    .filter((idx) => idx >= rewindConfig.loopStartMeasureIndex)
+                    .map((idx) => (
+                      <option key={`b-${idx}`} value={idx}>
+                        B: Comp. {idx + 1}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="mb-2 font-medium text-slate-300">Gatilhos e contagem</div>
+            <div className="flex flex-col gap-2">
+              <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={rewindConfig.triggerOnOutOfTolerance}
+                  onChange={(event) =>
+                    onUpdateRewindConfig({ triggerOnOutOfTolerance: event.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-400"
+                />
+                <span>Erro fora da tolerância</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={rewindConfig.triggerOnMiss}
+                  onChange={(event) =>
+                    onUpdateRewindConfig({ triggerOnMiss: event.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-400"
+                />
+                <span>Nota perdida (Miss)</span>
+              </label>
+
+              <select
+                aria-label="Erros tolerados por compasso"
+                value={rewindConfig.allowedErrorsPerMeasure}
+                onChange={(event) =>
+                  onUpdateRewindConfig({ allowedErrorsPerMeasure: Number(event.target.value) })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 outline-none focus:border-indigo-500"
+              >
+                <option value={0}>Tolerar: 0 erros/comp. (1º volta)</option>
+                <option value={1}>Tolerar: 1 erro por compasso</option>
+                <option value={2}>Tolerar: 2 erros por compasso</option>
+                <option value={3}>Tolerar: 3 erros por compasso</option>
+                <option value={4}>Tolerar: 4 erros por compasso</option>
+                <option value={5}>Tolerar: 5 erros por compasso</option>
+              </select>
+
+              <select
+                aria-label="Contagem após retorno"
+                value={rewindConfig.countInBars}
+                onChange={(event) =>
+                  onUpdateRewindConfig({ countInBars: Number(event.target.value) })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 outline-none focus:border-indigo-500"
+              >
+                <option value={0}>Retomar imediato (0)</option>
+                <option value={1}>Count-in: 1 compasso</option>
+                <option value={2}>Count-in: 2 compassos</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="mb-2 font-medium text-slate-300">Anti-travamento</div>
+            <div className="flex flex-col gap-2">
+              <select
+                aria-label="Limite de repetições consecutivas"
+                value={rewindConfig.maxConsecutiveRepeats}
+                onChange={(event) =>
+                  onUpdateRewindConfig({ maxConsecutiveRepeats: Number(event.target.value) })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+              >
+                <option value={0}>Repetições: Ilimitadas</option>
+                <option value={2}>Máximo: 2 repetições</option>
+                <option value={3}>Máximo: 3 repetições</option>
+                <option value={5}>Máximo: 5 repetições</option>
+              </select>
+
+              <select
+                aria-label="Ação ao atingir limite"
+                disabled={rewindConfig.maxConsecutiveRepeats === 0}
+                value={rewindConfig.onMaxRepeatsAction}
+                onChange={(event) =>
+                  onUpdateRewindConfig({
+                    onMaxRepeatsAction: event.target.value as MaxRepeatsAction,
+                  })
+                }
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-40"
+              >
+                <option value="pause">Ao atingir limite: Pausar</option>
+                <option value="continue">Ao atingir limite: Avançar</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {showCalibration ? (
         <div className="mt-3 grid gap-3 border-t border-slate-800/80 pt-3 sm:grid-cols-3">

@@ -87,6 +87,16 @@ export function App() {
     (device) => device.state === 'connected',
   ).length;
 
+  const loopRange =
+    practiceSession.rewindConfig.enabled &&
+    practiceSession.rewindConfig.mode === 'passage' &&
+    practiceSession.rewindConfig.passageStrategy === 'loop_ab'
+      ? {
+          startMeasureIndex: practiceSession.rewindConfig.loopStartMeasureIndex,
+          endMeasureIndex: practiceSession.rewindConfig.loopEndMeasureIndex,
+        }
+      : null;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <HeaderBar
@@ -138,6 +148,8 @@ export function App() {
               metronomeVolume={practiceSession.metronomeVolume}
               perfectWindowMs={practiceSession.perfectWindowMs}
               toleranceWindowMs={practiceSession.toleranceWindowMs}
+              rewindConfig={practiceSession.rewindConfig}
+              rewindBanner={practiceSession.rewindBanner}
               summary={practiceSession.summary}
               onPlay={() => {
                 void practiceSession.play();
@@ -151,6 +163,9 @@ export function App() {
               onToggleMetronomeMute={practiceSession.setMetronomeMuted}
               onChangeMetronomeVolume={practiceSession.setMetronomeVolume}
               onChangeTolerance={practiceSession.setToleranceWindows}
+              onToggleRewindEnabled={practiceSession.toggleRewindEnabled}
+              onUpdateRewindConfig={practiceSession.updateRewindConfig}
+              onDismissRewindBanner={practiceSession.dismissRewindBanner}
             />
           ) : null}
 
@@ -164,6 +179,8 @@ export function App() {
             timeline={scoreSession.timeline}
             evaluations={practiceSession.evaluations}
             evaluationVersion={practiceSession.evaluationVersion}
+            loopRange={loopRange}
+            countInProgress={practiceSession.countInProgress}
             isPlaying={practiceSession.playbackState === 'playing'}
             subscribeToCursorFrame={practiceSession.subscribeToCursorFrame}
             onClickMeasure={practiceSession.seekToMeasure}

@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react';
-import type { CursorFrameListener } from '../../application/usePracticeSession.ts';
+import type { CountInProgress, CursorFrameListener } from '../../application/usePracticeSession.ts';
 import {
   SUPPORTED_SCORE_EXTENSIONS,
   type ScoreLoadStatus,
@@ -8,7 +8,7 @@ import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
 import type { NoteEvaluation } from '../../domain/timing/timingEvaluator.ts';
 import type { ScoreLayoutMode } from '../../infrastructure/score/alphaTabAdapter.ts';
 import type { ScoreVisualLayout } from '../../infrastructure/score/scoreVisualLayout.ts';
-import { ScoreOverlayRenderer } from './ScoreOverlayRenderer.tsx';
+import { ScoreOverlayRenderer, type LoopMeasureRange } from './ScoreOverlayRenderer.tsx';
 
 interface ScoreViewportProps {
   readonly containerRef: RefObject<HTMLDivElement | null>;
@@ -20,6 +20,8 @@ interface ScoreViewportProps {
   readonly timeline: ScoreTimeline | null;
   readonly evaluations: ReadonlyMap<string, NoteEvaluation>;
   readonly evaluationVersion: number;
+  readonly loopRange: LoopMeasureRange | null;
+  readonly countInProgress: CountInProgress | null;
   readonly isPlaying: boolean;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
   readonly onClickMeasure: (measureIndex: number) => void;
@@ -37,6 +39,8 @@ export function ScoreViewport({
   timeline,
   evaluations,
   evaluationVersion,
+  loopRange,
+  countInProgress,
   isPlaying,
   subscribeToCursorFrame,
   onClickMeasure,
@@ -136,6 +140,8 @@ export function ScoreViewport({
               timeline={timeline}
               evaluations={evaluations}
               evaluationVersion={evaluationVersion}
+              loopRange={loopRange}
+              countInProgress={countInProgress}
               subscribeToCursorFrame={subscribeToCursorFrame}
               isPlaying={isPlaying}
               onClickMeasure={onClickMeasure}

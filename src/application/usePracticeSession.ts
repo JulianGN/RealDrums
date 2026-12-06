@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DrumHit } from '../domain/drum/drumHit.ts';
-import type { ScoreTimeline } from '../domain/score/scoreTimeline.ts';
+import type { ExpectedDrumNote, ScoreTimeline } from '../domain/score/scoreTimeline.ts';
+import {
+  DEFAULT_REWIND_POLICY_CONFIG,
+  RewindPolicy,
+  type RewindDecision,
+  type RewindPolicyConfig,
+} from '../domain/timing/rewindPolicy.ts';
 import {
   DEFAULT_CAPTURE_WINDOW_MS,
   DEFAULT_PERFECT_WINDOW_MS,
@@ -23,7 +29,25 @@ export type PracticePlaybackState = 'stopped' | 'counting_in' | 'playing' | 'pau
 export interface CountInProgress {
   readonly currentBeat: number;
   readonly totalBeats: number;
+  readonly beatInBar: number;
+  readonly beatsPerBar: number;
   readonly remainingSeconds: number;
+  readonly targetMeasureIndex: number;
+}
+
+export interface CursorCountInFrame {
+  readonly beatInBar: number;
+  readonly beatsPerBar: number;
+  readonly currentBeat: number;
+  readonly totalBeats: number;
+  readonly progress: number;
+  readonly beatProgress: number;
+  readonly targetMeasureIndex: number;
+}
+
+export interface RewindBannerState {
+  readonly kind: 'rewind' | 'max_repeats_paused' | 'max_repeats_continued';
+  readonly message: string;
 }
 
 export const DEFAULT_COUNT_IN_BARS = 1;
@@ -31,6 +55,7 @@ export const DEFAULT_COUNT_IN_BARS = 1;
 export interface CursorFrameState {
   readonly scoreTimeMs: number;
   readonly cursor: CursorGeometry | null;
+  readonly countIn: CursorCountInFrame | null;
 }
 
 export type CursorFrameListener = (frame: CursorFrameState) => void;
@@ -81,6 +106,8 @@ export interface UsePracticeSessionResult {
   readonly metronomeVolume: number;
   readonly perfectWindowMs: number;
   readonly toleranceWindowMs: number;
+  readonly rewindConfig: RewindPolicyConfig;
+  readonly rewindBanner: RewindBannerState | null;
   readonly currentMeasureIndex: number;
   readonly currentTimeMs: number;
   readonly summary: TimingSessionSummary;
@@ -97,10 +124,13 @@ export interface UsePracticeSessionResult {
   readonly setMetronomeMuted: (muted: boolean) => void;
   readonly setMetronomeVolume: (volume: number) => void;
   readonly setToleranceWindows: (perfectMs: number, toleranceMs: number) => void;
+  readonly toggleRewindEnabled: () => void;
+  readonly updateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
+  readonly dismissRewindBanner: () => void;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
 }
 
-/** Coordena MasterClock, MetronomeEngine, TimingEvaluator e cursor de 60fps. */
+/** Coordena MasterClock, MetronomeEngine, TimingEvaluator, RewindPolicy e cursor de 60fps. */
 export function usePracticeSession({
   timeline,
   visualLayout,
@@ -115,6 +145,10 @@ export function usePracticeSession({
   const [metronomeVolume, setMetronomeVolumeState] = useState<number>(0.7);
   const [perfectWindowMs, setPerfectWindowMs] = useState<number>(DEFAULT_PERFECT_WINDOW_MS);
   const [toleranceWindowMs, setToleranceWindowMs] = useState<number>(DEFAULT_TOLERANCE_WINDOW_MS);
+  const [rewindConfig, setRewindConfig] = useState<RewindPolicyConfig>(
+    DEFAULT_REWIND_POLICY_CONFIG,
+  );
+  const [rewindBanner, setRewindBanner] = useState<RewindBannerState | null>(null);
   const [currentMeasureIndex, setCurrentMeasureIndex] = useState<number>(0);
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
   const [summary, setSummary] = useState<TimingSessionSummary>(EMPTY_SUMMARY);
@@ -126,7 +160,9 @@ export function usePracticeSession({
   const masterClockRef = useRef<MasterClock | null>(null);
   const metronomeRef = useRef<MetronomeEngine | null>(null);
   const evaluatorRef = useRef<TimingEvaluator | null>(null);
+  const rewindPolicyRef = useRef<RewindPolicy>(new RewindPolicy(DEFAULT_REWIND_POLICY_CONFIG));
   const timelineRef = useRef<ScoreTimeline | null>(null);
+  const noteByIdRef = useRef<Map<string, ExpectedDrumNote>>(new Map());
   const visualLayoutRef = useRef<ScoreVisualLayout | null>(null);
   const playbackStateRef = useRef<PracticePlaybackState>('stopped');
   const countInBarsRef = useRef<number>(DEFAULT_COUNT_IN_BARS);
@@ -142,28 +178,32 @@ export function usePracticeSession({
 
   const cursorListenersRef = useRef<Set<CursorFrameListener>>(new Set());
   const rafIdRef = useRef<number | null>(null);
+  const startRafLoopRef = useRef<() => void>(() => {});
   const lastUiTimeBucketRef = useRef<number>(-1);
   const lastUiMeasureRef = useRef<number>(-1);
 
   timelineRef.current = timeline;
   visualLayoutRef.current = visualLayout;
 
-  const emitCursorFrame = useCallback((scoreTimeMs: number) => {
-    const activeTimeline = timelineRef.current;
-    const activeLayout = visualLayoutRef.current;
-    let cursor: CursorGeometry | null = null;
+  const emitCursorFrame = useCallback(
+    (scoreTimeMs: number, countIn: CursorCountInFrame | null = null) => {
+      const activeTimeline = timelineRef.current;
+      const activeLayout = visualLayoutRef.current;
+      let cursor: CursorGeometry | null = null;
 
-    if (activeTimeline && activeLayout) {
-      const clampedMs = Math.min(Math.max(0, scoreTimeMs), activeTimeline.getTotalDurationMs());
-      const tick = activeTimeline.tempoMap.msToTick(clampedMs);
-      cursor = computeCursorGeometry(activeLayout, tick);
-    }
+      if (activeTimeline && activeLayout) {
+        const clampedMs = Math.min(Math.max(0, scoreTimeMs), activeTimeline.getTotalDurationMs());
+        const tick = activeTimeline.tempoMap.msToTick(clampedMs);
+        cursor = computeCursorGeometry(activeLayout, tick);
+      }
 
-    const frame: CursorFrameState = { scoreTimeMs, cursor };
-    for (const listener of cursorListenersRef.current) {
-      listener(frame);
-    }
-  }, []);
+      const frame: CursorFrameState = { scoreTimeMs, cursor, countIn };
+      for (const listener of cursorListenersRef.current) {
+        listener(frame);
+      }
+    },
+    [],
+  );
 
   const stopRafLoop = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -207,19 +247,352 @@ export function usePracticeSession({
     setEvaluationVersion((prev) => prev + 1);
   }, []);
 
+  const pause = useCallback(() => {
+    const clock = masterClockRef.current;
+    if (playbackStateRef.current === 'counting_in') {
+      stopRafLoop();
+      metronomeRef.current?.stop();
+      playbackStateRef.current = 'paused';
+      setCountInProgress(null);
+      setPlaybackState('paused');
+      emitCursorFrame(clock?.getCurrentScoreTimeMs() ?? 0, null);
+      return;
+    }
+
+    if (!clock || playbackStateRef.current !== 'playing') {
+      return;
+    }
+
+    stopRafLoop();
+    clock.pause();
+    metronomeRef.current?.stop();
+    playbackStateRef.current = 'paused';
+    setPlaybackState('paused');
+
+    const pausedMs = clock.getCurrentScoreTimeMs();
+    setCurrentTimeMs(pausedMs);
+    emitCursorFrame(pausedMs);
+  }, [emitCursorFrame, stopRafLoop]);
+
+  const beginPlaybackAt = useCallback(
+    async (targetScoreMs: number, bars: number) => {
+      const activeTimeline = timelineRef.current;
+      if (!activeTimeline) {
+        return;
+      }
+
+      await ensureAudioEngine();
+      const audioContext = audioContextRef.current;
+      const clock = masterClockRef.current;
+      const metronome = metronomeRef.current;
+      if (!audioContext || !clock || !metronome) {
+        return;
+      }
+
+      const clampedTargetMs = Math.max(0, targetScoreMs);
+
+      if (bars <= 0) {
+        clock.stop(clampedTargetMs);
+        clock.play();
+        metronome.start();
+        playbackStateRef.current = 'playing';
+        setCountInProgress(null);
+        setPlaybackState('playing');
+        startRafLoopRef.current();
+        return;
+      }
+
+      clock.stop(clampedTargetMs);
+      const measureIndex = findMeasureIndexAtTime(activeTimeline, clampedTargetMs);
+      const measure = activeTimeline.getMeasure(measureIndex) ?? activeTimeline.measures[0];
+      const numerator = measure?.timeSignatureNumerator ?? 4;
+      const denominator = measure?.timeSignatureDenominator ?? 4;
+      const measureBpm = measure?.tempoBpm ?? activeTimeline.getInitialBpm();
+
+      const totalBeats = bars * numerator;
+      const beatDurationSec = (60 / (measureBpm * playbackRateRef.current)) * (4 / denominator);
+      const totalCountInDurationSec = Math.max(0.001, totalBeats * beatDurationSec);
+      const startAudioSec = audioContext.currentTime + 0.06;
+      const targetPlayAudioSec = startAudioSec + totalBeats * beatDurationSec;
+
+      metronome.cancelScheduledClicks();
+      for (let beatIndex = 0; beatIndex < totalBeats; beatIndex += 1) {
+        const clickTimeSec = startAudioSec + beatIndex * beatDurationSec;
+        metronome.scheduleExternalClick(clickTimeSec, beatIndex % numerator === 0, true);
+      }
+
+      playbackStateRef.current = 'counting_in';
+      setPlaybackState('counting_in');
+      setCountInProgress({
+        currentBeat: 1,
+        totalBeats,
+        beatInBar: 1,
+        beatsPerBar: numerator,
+        remainingSeconds: Math.max(0, targetPlayAudioSec - audioContext.currentTime),
+        targetMeasureIndex: measureIndex,
+      });
+
+      emitCursorFrame(clampedTargetMs, {
+        beatInBar: 1,
+        beatsPerBar: numerator,
+        currentBeat: 1,
+        totalBeats,
+        progress: 0,
+        beatProgress: 0,
+        targetMeasureIndex: measureIndex,
+      });
+
+      stopRafLoop();
+      const tickCountIn = () => {
+        if (playbackStateRef.current !== 'counting_in') {
+          return;
+        }
+
+        const nowAudioSec = audioContext.currentTime;
+        if (nowAudioSec >= targetPlayAudioSec - 0.008) {
+          clock.play(targetPlayAudioSec);
+          metronome.start();
+          playbackStateRef.current = 'playing';
+          setCountInProgress(null);
+          setPlaybackState('playing');
+          emitCursorFrame(clampedTargetMs, null);
+          startRafLoopRef.current();
+          return;
+        }
+
+        const elapsedSinceStart = Math.max(0, nowAudioSec - startAudioSec);
+        const beatIndexZero = Math.min(
+          totalBeats - 1,
+          Math.floor(elapsedSinceStart / beatDurationSec),
+        );
+        const currentBeat = beatIndexZero + 1;
+        const beatInBar = (beatIndexZero % numerator) + 1;
+        const progress = Math.min(1, elapsedSinceStart / totalCountInDurationSec);
+        const beatProgress = Math.min(
+          1,
+          Math.max(0, (elapsedSinceStart - beatIndexZero * beatDurationSec) / beatDurationSec),
+        );
+        const remainingSeconds = Math.max(0, targetPlayAudioSec - nowAudioSec);
+
+        emitCursorFrame(clampedTargetMs, {
+          beatInBar,
+          beatsPerBar: numerator,
+          currentBeat,
+          totalBeats,
+          progress,
+          beatProgress,
+          targetMeasureIndex: measureIndex,
+        });
+
+        setCountInProgress((prev) => {
+          const roundedSec = Number(remainingSeconds.toFixed(1));
+          if (
+            prev &&
+            prev.currentBeat === currentBeat &&
+            prev.totalBeats === totalBeats &&
+            prev.remainingSeconds === roundedSec
+          ) {
+            return prev;
+          }
+          return {
+            currentBeat,
+            totalBeats,
+            beatInBar,
+            beatsPerBar: numerator,
+            remainingSeconds: roundedSec,
+            targetMeasureIndex: measureIndex,
+          };
+        });
+
+        rafIdRef.current = window.requestAnimationFrame(tickCountIn);
+      };
+
+      rafIdRef.current = window.requestAnimationFrame(tickCountIn);
+    },
+    [emitCursorFrame, ensureAudioEngine, stopRafLoop],
+  );
+
+  const handleRewindDecision = useCallback(
+    (decision: RewindDecision): boolean => {
+      if (decision.action === 'none') {
+        return false;
+      }
+
+      if (decision.action === 'pause_max_repeats') {
+        pause();
+        setRewindBanner({
+          kind: 'max_repeats_paused',
+          message: `Limite de ${decision.repeatCount} repetições atingido no Compasso ${decision.targetMeasureIndex + 1}. Pressione Espaço para tentar novamente.`,
+        });
+        return true;
+      }
+
+      if (decision.action === 'skip_max_repeats') {
+        setRewindBanner({
+          kind: 'max_repeats_continued',
+          message: `Limite de ${decision.repeatCount} repetições atingido; seguindo adiante na leitura.`,
+        });
+        return false;
+      }
+
+      stopRafLoop();
+      metronomeRef.current?.stop();
+      masterClockRef.current?.stop(decision.targetScoreTimeMs);
+      evaluatorRef.current?.resetFromScoreTime(decision.targetScoreTimeMs);
+      syncSummaryFromEvaluator();
+
+      lastUiMeasureRef.current = decision.targetMeasureIndex;
+      lastUiTimeBucketRef.current = Math.floor(decision.targetScoreTimeMs / 100);
+      setCurrentMeasureIndex(decision.targetMeasureIndex);
+      setCurrentTimeMs(decision.targetScoreTimeMs);
+      emitCursorFrame(decision.targetScoreTimeMs);
+
+      const reasonLabel = decision.errorReason === 'miss' ? 'Nota perdida' : 'Fora da tolerância';
+      const attemptLabel =
+        decision.maxRepeats > 0
+          ? `${decision.repeatNumber}/${decision.maxRepeats}`
+          : `${decision.repeatNumber}`;
+
+      setRewindBanner({
+        kind: 'rewind',
+        message: `Retorno automático (${reasonLabel}): voltando ao Compasso ${decision.targetMeasureIndex + 1} (tentativa ${attemptLabel}).`,
+      });
+
+      void beginPlaybackAt(decision.targetScoreTimeMs, decision.countInBars);
+      return true;
+    },
+    [beginPlaybackAt, emitCursorFrame, pause, stopRafLoop, syncSummaryFromEvaluator],
+  );
+
+  const startRafLoop = useCallback(() => {
+    stopRafLoop();
+
+    const tickFrame = () => {
+      if (playbackStateRef.current !== 'playing') {
+        return;
+      }
+
+      const clock = masterClockRef.current;
+      const activeTimeline = timelineRef.current;
+      const evaluator = evaluatorRef.current;
+      if (!clock || !activeTimeline) {
+        return;
+      }
+
+      const scoreTimeMs = clock.getCurrentScoreTimeMs();
+      emitCursorFrame(scoreTimeMs);
+
+      const measureIndex = findMeasureIndexAtTime(activeTimeline, scoreTimeMs);
+      if (measureIndex !== lastUiMeasureRef.current) {
+        lastUiMeasureRef.current = measureIndex;
+        setCurrentMeasureIndex(measureIndex);
+        rewindPolicyRef.current.notifyProgress(measureIndex);
+      }
+
+      if (evaluator) {
+        const missed = evaluator.advanceTime(scoreTimeMs, playbackRateRef.current);
+        if (missed.length > 0) {
+          syncSummaryFromEvaluator();
+          const firstMissed = missed[0];
+          const missedNote = firstMissed ? noteByIdRef.current.get(firstMissed.noteId) : undefined;
+          if (missedNote) {
+            const decision = rewindPolicyRef.current.evaluateError({
+              timeline: activeTimeline,
+              errorMeasureIndex: missedNote.measureIndex,
+              errorScoreTimeMs: missedNote.targetTimeMs,
+              nowRealMs: performance.now(),
+              reason: 'miss',
+            });
+            if (handleRewindDecision(decision)) {
+              return;
+            }
+          }
+        }
+      }
+
+      const bucket = Math.floor(scoreTimeMs / 100);
+      if (bucket !== lastUiTimeBucketRef.current) {
+        lastUiTimeBucketRef.current = bucket;
+        setCurrentTimeMs(scoreTimeMs);
+      }
+
+      const activeRewindConfig = rewindPolicyRef.current.getConfig();
+      if (
+        activeRewindConfig.enabled &&
+        activeRewindConfig.mode === 'passage' &&
+        activeRewindConfig.passageStrategy === 'loop_ab'
+      ) {
+        const maxIndex = Math.max(0, activeTimeline.measures.length - 1);
+        const startMeasure = activeTimeline.getMeasure(
+          Math.min(maxIndex, activeRewindConfig.loopStartMeasureIndex),
+        );
+        const endMeasure = activeTimeline.getMeasure(
+          Math.min(maxIndex, activeRewindConfig.loopEndMeasureIndex),
+        );
+
+        if (startMeasure && endMeasure) {
+          const loopEndMs = endMeasure.startTimeMs + endMeasure.durationMs;
+          if (scoreTimeMs >= loopEndMs) {
+            clock.seekToScoreMs(startMeasure.startTimeMs);
+            metronomeRef.current?.resync();
+            evaluator?.resetFromScoreTime(startMeasure.startTimeMs);
+            syncSummaryFromEvaluator();
+            rewindPolicyRef.current.reset();
+
+            lastUiMeasureRef.current = startMeasure.measureIndex;
+            lastUiTimeBucketRef.current = Math.floor(startMeasure.startTimeMs / 100);
+            setCurrentMeasureIndex(startMeasure.measureIndex);
+            setCurrentTimeMs(startMeasure.startTimeMs);
+            emitCursorFrame(startMeasure.startTimeMs);
+
+            rafIdRef.current = window.requestAnimationFrame(tickFrame);
+            return;
+          }
+        }
+      }
+
+      const endThresholdMs =
+        activeTimeline.getTotalDurationMs() +
+        toleranceRef.current.captureWindowMs * playbackRateRef.current;
+
+      if (scoreTimeMs >= endThresholdMs) {
+        clock.stop(0);
+        metronomeRef.current?.stop();
+        rewindPolicyRef.current.reset();
+        playbackStateRef.current = 'stopped';
+        setPlaybackState('stopped');
+        setCurrentMeasureIndex(0);
+        setCurrentTimeMs(0);
+        emitCursorFrame(0);
+        return;
+      }
+
+      rafIdRef.current = window.requestAnimationFrame(tickFrame);
+    };
+
+    rafIdRef.current = window.requestAnimationFrame(tickFrame);
+  }, [emitCursorFrame, handleRewindDecision, stopRafLoop, syncSummaryFromEvaluator]);
+
+  useEffect(() => {
+    startRafLoopRef.current = startRafLoop;
+  }, [startRafLoop]);
+
   useEffect(() => {
     stopRafLoop();
     metronomeRef.current?.stop();
     masterClockRef.current?.stop(0);
+    rewindPolicyRef.current.reset();
     playbackStateRef.current = 'stopped';
     setPlaybackState('stopped');
     setCountInProgress(null);
+    setRewindBanner(null);
     setCurrentMeasureIndex(0);
     setCurrentTimeMs(0);
     lastUiMeasureRef.current = 0;
     lastUiTimeBucketRef.current = 0;
 
     if (!timeline) {
+      noteByIdRef.current = new Map();
       evaluatorRef.current = null;
       metronomeRef.current?.setTimeline(null);
       setSummary(EMPTY_SUMMARY);
@@ -227,6 +600,35 @@ export function usePracticeSession({
       setEvaluationVersion((prev) => prev + 1);
       emitCursorFrame(0);
       return;
+    }
+
+    const noteMap = new Map<string, ExpectedDrumNote>();
+    for (const note of timeline.notes) {
+      noteMap.set(note.id, note);
+    }
+    noteByIdRef.current = noteMap;
+
+    const maxMeasureIndex = Math.max(0, timeline.measures.length - 1);
+    const currentPolicyConfig = rewindPolicyRef.current.getConfig();
+    const clampedStart = Math.min(maxMeasureIndex, currentPolicyConfig.loopStartMeasureIndex);
+    const clampedEnd = Math.max(
+      clampedStart,
+      Math.min(
+        maxMeasureIndex,
+        currentPolicyConfig.loopEndMeasureIndex === 0 && maxMeasureIndex > 0
+          ? 1
+          : currentPolicyConfig.loopEndMeasureIndex,
+      ),
+    );
+    if (
+      clampedStart !== currentPolicyConfig.loopStartMeasureIndex ||
+      clampedEnd !== currentPolicyConfig.loopEndMeasureIndex
+    ) {
+      const updated = rewindPolicyRef.current.updateConfig({
+        loopStartMeasureIndex: clampedStart,
+        loopEndMeasureIndex: clampedEnd,
+      });
+      setRewindConfig(updated);
     }
 
     const evaluator = new TimingEvaluator(timeline, toleranceRef.current);
@@ -249,213 +651,55 @@ export function usePracticeSession({
       }
       const clock = masterClockRef.current;
       const evaluator = evaluatorRef.current;
-      if (!clock || !evaluator) {
+      const activeTimeline = timelineRef.current;
+      if (!clock || !evaluator || !activeTimeline) {
         return;
       }
 
       const hitScoreTimeMs = clock.performanceMsToScoreTimeMs(hit.timestampMs);
-      evaluator.evaluateHit(hit, hitScoreTimeMs, playbackRateRef.current);
+      const result = evaluator.evaluateHit(hit, hitScoreTimeMs, playbackRateRef.current);
       syncSummaryFromEvaluator();
+
+      if (result.kind === 'matched' && !result.evaluation.withinTolerance) {
+        const decision = rewindPolicyRef.current.evaluateError({
+          timeline: activeTimeline,
+          errorMeasureIndex: result.note.measureIndex,
+          errorScoreTimeMs: result.note.targetTimeMs,
+          nowRealMs: performance.now(),
+          reason: 'out_of_tolerance',
+        });
+        handleRewindDecision(decision);
+      }
     });
-  }, [subscribeToHits, syncSummaryFromEvaluator]);
-
-  const startRafLoop = useCallback(() => {
-    stopRafLoop();
-
-    const tickFrame = () => {
-      if (playbackStateRef.current !== 'playing') {
-        return;
-      }
-
-      const clock = masterClockRef.current;
-      const activeTimeline = timelineRef.current;
-      const evaluator = evaluatorRef.current;
-      if (!clock || !activeTimeline) {
-        return;
-      }
-
-      const scoreTimeMs = clock.getCurrentScoreTimeMs();
-      emitCursorFrame(scoreTimeMs);
-
-      if (evaluator) {
-        const missed = evaluator.advanceTime(scoreTimeMs, playbackRateRef.current);
-        if (missed.length > 0) {
-          syncSummaryFromEvaluator();
-        }
-      }
-
-      const measureIndex = findMeasureIndexAtTime(activeTimeline, scoreTimeMs);
-      if (measureIndex !== lastUiMeasureRef.current) {
-        lastUiMeasureRef.current = measureIndex;
-        setCurrentMeasureIndex(measureIndex);
-      }
-
-      const bucket = Math.floor(scoreTimeMs / 100);
-      if (bucket !== lastUiTimeBucketRef.current) {
-        lastUiTimeBucketRef.current = bucket;
-        setCurrentTimeMs(scoreTimeMs);
-      }
-
-      const endThresholdMs =
-        activeTimeline.getTotalDurationMs() +
-        toleranceRef.current.captureWindowMs * playbackRateRef.current;
-
-      if (scoreTimeMs >= endThresholdMs) {
-        clock.stop(0);
-        metronomeRef.current?.stop();
-        playbackStateRef.current = 'stopped';
-        setPlaybackState('stopped');
-        setCurrentMeasureIndex(0);
-        setCurrentTimeMs(0);
-        emitCursorFrame(0);
-        return;
-      }
-
-      rafIdRef.current = window.requestAnimationFrame(tickFrame);
-    };
-
-    rafIdRef.current = window.requestAnimationFrame(tickFrame);
-  }, [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator]);
+  }, [handleRewindDecision, subscribeToHits, syncSummaryFromEvaluator]);
 
   const play = useCallback(async () => {
-    const activeTimeline = timelineRef.current;
-    if (!activeTimeline) {
-      return;
-    }
-
     if (playbackStateRef.current === 'playing' || playbackStateRef.current === 'counting_in') {
       return;
     }
 
-    await ensureAudioEngine();
-    const audioContext = audioContextRef.current;
-    const clock = masterClockRef.current;
-    const metronome = metronomeRef.current;
-    const evaluator = evaluatorRef.current;
-    if (!audioContext || !clock || !metronome) {
-      return;
-    }
+    setRewindBanner(null);
 
-    if (playbackStateRef.current === 'stopped' && evaluator) {
-      evaluator.reset();
+    if (playbackStateRef.current === 'stopped' && evaluatorRef.current) {
+      evaluatorRef.current.reset();
+      rewindPolicyRef.current.reset();
       syncSummaryFromEvaluator();
     }
 
-    const bars = countInBarsRef.current;
-    if (bars <= 0) {
-      clock.play();
-      metronome.start();
-      playbackStateRef.current = 'playing';
-      setCountInProgress(null);
-      setPlaybackState('playing');
-      startRafLoop();
-      return;
-    }
-
-    const currentScoreMs = clock.getCurrentScoreTimeMs();
-    const measureIndex = findMeasureIndexAtTime(activeTimeline, currentScoreMs);
-    const measure = activeTimeline.getMeasure(measureIndex) ?? activeTimeline.measures[0];
-    const numerator = measure?.timeSignatureNumerator ?? 4;
-    const denominator = measure?.timeSignatureDenominator ?? 4;
-    const measureBpm = measure?.tempoBpm ?? activeTimeline.getInitialBpm();
-
-    const totalBeats = bars * numerator;
-    const beatDurationSec = (60 / (measureBpm * playbackRateRef.current)) * (4 / denominator);
-    const startAudioSec = audioContext.currentTime + 0.06;
-    const targetPlayAudioSec = startAudioSec + totalBeats * beatDurationSec;
-
-    metronome.cancelScheduledClicks();
-    for (let beatIndex = 0; beatIndex < totalBeats; beatIndex += 1) {
-      const clickTimeSec = startAudioSec + beatIndex * beatDurationSec;
-      metronome.scheduleExternalClick(clickTimeSec, beatIndex % numerator === 0, true);
-    }
-
-    playbackStateRef.current = 'counting_in';
-    setPlaybackState('counting_in');
-    setCountInProgress({
-      currentBeat: 1,
-      totalBeats,
-      remainingSeconds: Math.max(0, targetPlayAudioSec - audioContext.currentTime),
-    });
-
-    stopRafLoop();
-    const tickCountIn = () => {
-      if (playbackStateRef.current !== 'counting_in') {
-        return;
-      }
-
-      const nowAudioSec = audioContext.currentTime;
-      if (nowAudioSec >= targetPlayAudioSec - 0.008) {
-        clock.play(targetPlayAudioSec);
-        metronome.start();
-        playbackStateRef.current = 'playing';
-        setCountInProgress(null);
-        setPlaybackState('playing');
-        startRafLoop();
-        return;
-      }
-
-      const elapsedSinceStart = Math.max(0, nowAudioSec - startAudioSec);
-      const currentBeat = Math.min(totalBeats, Math.floor(elapsedSinceStart / beatDurationSec) + 1);
-      const remainingSeconds = Math.max(0, targetPlayAudioSec - nowAudioSec);
-
-      setCountInProgress((prev) => {
-        const roundedSec = Number(remainingSeconds.toFixed(1));
-        if (
-          prev &&
-          prev.currentBeat === currentBeat &&
-          prev.totalBeats === totalBeats &&
-          prev.remainingSeconds === roundedSec
-        ) {
-          return prev;
-        }
-        return {
-          currentBeat,
-          totalBeats,
-          remainingSeconds: roundedSec,
-        };
-      });
-
-      rafIdRef.current = window.requestAnimationFrame(tickCountIn);
-    };
-
-    rafIdRef.current = window.requestAnimationFrame(tickCountIn);
-  }, [ensureAudioEngine, startRafLoop, stopRafLoop, syncSummaryFromEvaluator]);
-
-  const pause = useCallback(() => {
-    const clock = masterClockRef.current;
-    if (playbackStateRef.current === 'counting_in') {
-      stopRafLoop();
-      metronomeRef.current?.stop();
-      playbackStateRef.current = 'paused';
-      setCountInProgress(null);
-      setPlaybackState('paused');
-      return;
-    }
-
-    if (!clock || playbackStateRef.current !== 'playing') {
-      return;
-    }
-
-    stopRafLoop();
-    clock.pause();
-    metronomeRef.current?.stop();
-    playbackStateRef.current = 'paused';
-    setPlaybackState('paused');
-
-    const pausedMs = clock.getCurrentScoreTimeMs();
-    setCurrentTimeMs(pausedMs);
-    emitCursorFrame(pausedMs);
-  }, [emitCursorFrame, stopRafLoop]);
+    const targetScoreMs = masterClockRef.current?.getCurrentScoreTimeMs() ?? 0;
+    await beginPlaybackAt(targetScoreMs, countInBarsRef.current);
+  }, [beginPlaybackAt, syncSummaryFromEvaluator]);
 
   const stop = useCallback(() => {
     stopRafLoop();
     masterClockRef.current?.stop(0);
     metronomeRef.current?.stop();
     evaluatorRef.current?.reset();
+    rewindPolicyRef.current.reset();
 
     playbackStateRef.current = 'stopped';
     setCountInProgress(null);
+    setRewindBanner(null);
     setPlaybackState('stopped');
     setCurrentMeasureIndex(0);
     setCurrentTimeMs(0);
@@ -477,9 +721,18 @@ export function usePracticeSession({
         return;
       }
 
+      if (playbackStateRef.current === 'counting_in') {
+        stopRafLoop();
+        metronomeRef.current?.stop();
+        playbackStateRef.current = 'paused';
+        setCountInProgress(null);
+        setPlaybackState('paused');
+      }
+
       masterClockRef.current?.seekToScoreMs(measure.startTimeMs);
       metronomeRef.current?.resync();
       evaluatorRef.current?.resetFromScoreTime(measure.startTimeMs);
+      rewindPolicyRef.current.reset();
       syncSummaryFromEvaluator();
 
       lastUiMeasureRef.current = measure.measureIndex;
@@ -488,7 +741,7 @@ export function usePracticeSession({
       setCurrentTimeMs(measure.startTimeMs);
       emitCursorFrame(measure.startTimeMs);
     },
-    [emitCursorFrame, syncSummaryFromEvaluator],
+    [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator],
   );
 
   const setCountInBars = useCallback((bars: number) => {
@@ -555,6 +808,39 @@ export function usePracticeSession({
     evaluatorRef.current?.setToleranceConfig(nextConfig);
   }, []);
 
+  const updateRewindConfig = useCallback((partial: Partial<RewindPolicyConfig>) => {
+    const current = rewindPolicyRef.current.getConfig();
+    const maxMeasureIndex = Math.max(0, (timelineRef.current?.measures.length ?? 1) - 1);
+
+    const nextStart = Math.min(
+      maxMeasureIndex,
+      Math.max(0, partial.loopStartMeasureIndex ?? current.loopStartMeasureIndex),
+    );
+    const requestedEnd = partial.loopEndMeasureIndex ?? current.loopEndMeasureIndex;
+    const nextEnd = Math.min(maxMeasureIndex, Math.max(nextStart, requestedEnd));
+
+    const updated = rewindPolicyRef.current.updateConfig({
+      ...partial,
+      loopStartMeasureIndex: nextStart,
+      loopEndMeasureIndex: nextEnd,
+    });
+    setRewindConfig(updated);
+  }, []);
+
+  const toggleRewindEnabled = useCallback(() => {
+    const current = rewindPolicyRef.current.getConfig();
+    const updated = rewindPolicyRef.current.updateConfig({ enabled: !current.enabled });
+    if (!updated.enabled) {
+      rewindPolicyRef.current.reset();
+      setRewindBanner(null);
+    }
+    setRewindConfig(updated);
+  }, []);
+
+  const dismissRewindBanner = useCallback(() => {
+    setRewindBanner(null);
+  }, []);
+
   const subscribeToCursorFrame = useCallback((listener: CursorFrameListener) => {
     cursorListenersRef.current.add(listener);
     return () => {
@@ -586,6 +872,8 @@ export function usePracticeSession({
     metronomeVolume,
     perfectWindowMs,
     toleranceWindowMs,
+    rewindConfig,
+    rewindBanner,
     currentMeasureIndex,
     currentTimeMs,
     summary,
@@ -602,6 +890,9 @@ export function usePracticeSession({
     setMetronomeMuted,
     setMetronomeVolume,
     setToleranceWindows,
+    toggleRewindEnabled,
+    updateRewindConfig,
+    dismissRewindBanner,
     subscribeToCursorFrame,
   };
 }
