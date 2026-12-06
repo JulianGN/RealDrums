@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDrumInput } from './application/useDrumInput.ts';
 import { usePracticeSession } from './application/usePracticeSession.ts';
+import { usePwaStatus } from './application/usePwaStatus.ts';
 import { useScoreSession } from './application/useScoreSession.ts';
 import { useUserSettings } from './application/useUserSettings.ts';
+import { detectCurrentBrowserMidiSupport } from './infrastructure/midi/platformSupport.ts';
 import { DrumSimulatorGrid } from './ui/components/DrumSimulatorGrid.tsx';
 import { HeaderBar, type AppTab } from './ui/components/HeaderBar.tsx';
 import { HitFeedTable } from './ui/components/HitFeedTable.tsx';
@@ -16,8 +19,12 @@ import { TransportBar } from './ui/components/TransportBar.tsx';
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('score');
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(false);
+  const [readingMode, setReadingMode] = useState<boolean>(false);
+  const [platformNoticeDismissed, setPlatformNoticeDismissed] = useState<boolean>(false);
 
   const userSettings = useUserSettings();
+  const pwa = usePwaStatus();
+  const platformSupport = useMemo(() => detectCurrentBrowserMidiSupport(), []);
 
   const {
     midiState,
@@ -65,9 +72,16 @@ export function App() {
   });
 
   const { playbackState, pause, play } = practiceSession;
+  const isScoreReady = scoreSession.status === 'ready' && scoreSession.timeline !== null;
+  const isReadingModeActive = readingMode && activeTab === 'score' && isScoreReady;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === 'Escape' && isReadingModeActive) {
+        setReadingMode(false);
+        return;
+      }
+
       if (event.code !== 'Space' || event.repeat) {
         return;
       }
@@ -103,7 +117,15 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [activeTab, scoreSession.status, scoreSession.isRendering, playbackState, pause, play]);
+  }, [
+    activeTab,
+    isReadingModeActive,
+    scoreSession.status,
+    scoreSession.isRendering,
+    playbackState,
+    pause,
+    play,
+  ]);
 
   const connectedDeviceCount = midiState.devices.filter(
     (device) => device.state === 'connected',
@@ -119,21 +141,82 @@ export function App() {
         }
       : null;
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <HeaderBar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        status={midiState.status}
-        connectedDeviceCount={connectedDeviceCount}
-        onReconnect={() => {
-          void connectMidi();
-        }}
-      />
+  const showPlatformBanner =
+    !platformNoticeDismissed &&
+    !isReadingModeActive &&
+    (platformSupport.kind === 'ios_safari' || platformSupport.kind === 'insecure_context');
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {userSettings.recoveredNotice ? (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100">
+  return (
+    <div className="min-h-screen bg-white text-neutral-900">
+      {!isReadingModeActive ? (
+        <HeaderBar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          status={midiState.status}
+          connectedDeviceCount={connectedDeviceCount}
+          onReconnect={() => {
+            void connectMidi();
+          }}
+          canInstallPwa={pwa.canInstall}
+          isOffline={pwa.isOffline}
+          isOfflineReady={pwa.isOfflineReady}
+          canEnterReadingMode={activeTab === 'score' && isScoreReady}
+          onInstallPwa={() => {
+            void pwa.promptInstall();
+          }}
+          onEnterReadingMode={() => setReadingMode(true)}
+        />
+      ) : null}
+
+      <main
+        className={
+          isReadingModeActive
+            ? 'mx-auto max-w-7xl px-2 py-2 sm:px-4'
+            : 'mx-auto max-w-7xl px-4 py-4 sm:px-6'
+        }
+      >
+        {pwa.needRefresh && !isReadingModeActive ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-l-2 border-cyan-600 px-3 py-1.5 text-xs text-neutral-900">
+            <span>Nova versão do RealDrums disponível offline.</span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  void pwa.applyUpdate();
+                }}
+                className="cursor-pointer font-semibold text-cyan-700 hover:text-cyan-900"
+              >
+                Atualizar agora
+              </button>
+              <button
+                type="button"
+                onClick={pwa.dismissNotifications}
+                className="cursor-pointer font-medium text-cyan-700 hover:text-cyan-900"
+              >
+                Depois
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {showPlatformBanner ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-l-2 border-amber-500 px-3 py-1.5 text-xs text-amber-950">
+            <div>
+              <strong>{platformSupport.headline}:</strong> {platformSupport.guidance}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPlatformNoticeDismissed(true)}
+              aria-label="Fechar aviso"
+              className="cursor-pointer p-0.5 text-cyan-700 hover:text-cyan-900"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+
+        {userSettings.recoveredNotice && !isReadingModeActive ? (
+          <div className="mb-3 flex items-center justify-between gap-3 border-l-2 border-amber-500 px-3 py-1.5 text-xs text-amber-950">
             <span>
               Preferências salvas anteriormente estavam corrompidas e foram restauradas para o
               padrão com segurança.
@@ -141,35 +224,46 @@ export function App() {
             <button
               type="button"
               onClick={userSettings.dismissRecoveredNotice}
-              className="cursor-pointer rounded px-2 py-0.5 font-semibold hover:bg-white/10"
+              aria-label="Fechar aviso"
+              className="cursor-pointer p-0.5 text-cyan-700 hover:text-cyan-900"
             >
-              Fechar
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         ) : null}
 
-        <div className={activeTab === 'score' ? 'flex flex-col gap-5' : 'hidden'}>
-          <ScoreToolbar
-            hasScore={scoreSession.status === 'ready'}
-            fileName={scoreSession.fileName}
-            tracks={scoreSession.tracks}
-            selectedTrackIndex={scoreSession.selectedTrackIndex}
-            layoutMode={scoreSession.layoutMode}
-            zoomScale={scoreSession.zoomScale}
-            mappingMode={scoreSession.mappingMode}
-            isInspectorOpen={isInspectorOpen}
-            onSelectFile={(file) => {
-              void scoreSession.loadFile(file);
-            }}
-            onLoadSample={scoreSession.loadSampleScore}
-            onSelectTrack={scoreSession.selectTrack}
-            onChangeLayoutMode={scoreSession.setLayoutMode}
-            onChangeZoomScale={scoreSession.setZoomScale}
-            onChangeMappingMode={scoreSession.setMappingMode}
-            onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
-          />
+        <div
+          className={
+            activeTab === 'score'
+              ? isReadingModeActive
+                ? 'flex flex-col gap-2'
+                : 'flex flex-col gap-2'
+              : 'hidden'
+          }
+        >
+          {!isReadingModeActive ? (
+            <ScoreToolbar
+              hasScore={scoreSession.status === 'ready'}
+              fileName={scoreSession.fileName}
+              tracks={scoreSession.tracks}
+              selectedTrackIndex={scoreSession.selectedTrackIndex}
+              layoutMode={scoreSession.layoutMode}
+              zoomScale={scoreSession.zoomScale}
+              mappingMode={scoreSession.mappingMode}
+              isInspectorOpen={isInspectorOpen}
+              onSelectFile={(file) => {
+                void scoreSession.loadFile(file);
+              }}
+              onLoadSample={scoreSession.loadSampleScore}
+              onSelectTrack={scoreSession.selectTrack}
+              onChangeLayoutMode={scoreSession.setLayoutMode}
+              onChangeZoomScale={scoreSession.setZoomScale}
+              onChangeMappingMode={scoreSession.setMappingMode}
+              onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
+            />
+          ) : null}
 
-          {scoreSession.status === 'ready' && scoreSession.timeline ? (
+          {isScoreReady && scoreSession.timeline ? (
             <TransportBar
               disabled={scoreSession.isRendering}
               playbackState={practiceSession.playbackState}
@@ -189,6 +283,8 @@ export function App() {
               rewindConfig={practiceSession.rewindConfig}
               rewindBanner={practiceSession.rewindBanner}
               summary={practiceSession.summary}
+              compactMode={isReadingModeActive}
+              onExitReadingMode={() => setReadingMode(false)}
               onPlay={() => {
                 void practiceSession.play();
               }}
@@ -228,7 +324,7 @@ export function App() {
             onLoadSample={scoreSession.loadSampleScore}
           />
 
-          {isInspectorOpen && scoreSession.timeline ? (
+          {!isReadingModeActive && isInspectorOpen && scoreSession.timeline ? (
             <TimelineInspector timeline={scoreSession.timeline} />
           ) : null}
         </div>
@@ -248,13 +344,14 @@ export function App() {
           />
         </div>
 
-        <div className={activeTab === 'midi' ? 'grid gap-5 lg:grid-cols-12' : 'hidden'}>
-          <div className="flex flex-col gap-5 lg:col-span-7">
+        <div className={activeTab === 'midi' ? 'grid gap-6 lg:grid-cols-12' : 'hidden'}>
+          <div className="flex flex-col gap-6 lg:col-span-7">
             <MidiStatusPanel
               padMapping={userSettings.padMapping}
               midiState={midiState}
               selectedDeviceId={selectedDeviceId}
               retriggerWindowMs={retriggerWindowMs}
+              platformSupport={platformSupport}
               onSelectDevice={selectDevice}
               onChangeRetriggerWindowMs={updateRetriggerWindowMs}
             />

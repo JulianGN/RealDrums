@@ -1,3 +1,4 @@
+import { Download, Maximize2, RefreshCw, WifiOff } from 'lucide-react';
 import type { MidiConnectionStatus } from '../../infrastructure/midi/drumInputPort.ts';
 
 export type AppTab = 'score' | 'pads' | 'midi';
@@ -8,35 +9,47 @@ interface HeaderBarProps {
   readonly status: MidiConnectionStatus;
   readonly connectedDeviceCount: number;
   readonly onReconnect: () => void;
+  readonly canInstallPwa: boolean;
+  readonly isOffline: boolean;
+  readonly isOfflineReady: boolean;
+  readonly canEnterReadingMode: boolean;
+  readonly onInstallPwa: () => void;
+  readonly onEnterReadingMode: () => void;
 }
 
 const STATUS_BADGE: Record<
   MidiConnectionStatus,
-  { readonly label: string; readonly classes: string }
+  { readonly label: string; readonly dotClass: string; readonly textClass: string }
 > = {
   idle: {
     label: 'MIDI ocioso',
-    classes: 'border-slate-700 bg-slate-800/80 text-slate-300',
+    dotClass: 'bg-neutral-300',
+    textClass: 'text-neutral-500',
   },
   connecting: {
-    label: 'Conectando MIDI...',
-    classes: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+    label: 'Conectando...',
+    dotClass: 'bg-amber-500',
+    textClass: 'text-amber-700',
   },
   connected: {
-    label: 'Web MIDI ativo',
-    classes: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
+    label: 'MIDI ativo',
+    dotClass: 'bg-cyan-600',
+    textClass: 'text-cyan-700',
   },
   denied: {
     label: 'Permissão negada',
-    classes: 'border-rose-500/40 bg-rose-500/15 text-rose-200',
+    dotClass: 'bg-rose-500',
+    textClass: 'text-rose-700',
   },
   unsupported: {
-    label: 'Web MIDI indisponível',
-    classes: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+    label: 'Sem Web MIDI',
+    dotClass: 'bg-neutral-300',
+    textClass: 'text-neutral-500',
   },
   error: {
     label: 'Erro MIDI',
-    classes: 'border-rose-500/40 bg-rose-500/15 text-rose-200',
+    dotClass: 'bg-rose-500',
+    textClass: 'text-rose-700',
   },
 };
 
@@ -46,36 +59,48 @@ export function HeaderBar({
   status,
   connectedDeviceCount,
   onReconnect,
+  canInstallPwa,
+  isOffline,
+  isOfflineReady,
+  canEnterReadingMode,
+  onInstallPwa,
+  onEnterReadingMode,
 }: HeaderBarProps) {
   const badge = STATUS_BADGE[status];
 
   return (
-    <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">RealDrums</h1>
-            <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300">
-              Etapa 5: Pads e Calibração
-            </span>
+    <header className="border-b border-neutral-100 bg-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
+        <div className="flex flex-wrap items-center gap-5 sm:gap-7">
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2 w-2 rounded-full bg-cyan-600" />
+            <h1 className="text-lg font-bold tracking-tight text-neutral-900">RealDrums</h1>
+            {isOffline ? (
+              <span
+                title="Sem conexão (modo offline)"
+                aria-label="Modo offline"
+                className="inline-flex items-center text-neutral-500"
+              >
+                <WifiOff className="h-3.5 w-3.5" />
+              </span>
+            ) : isOfflineReady ? (
+              <span
+                title="Pronto para uso sem internet"
+                className="hidden text-[11px] font-medium text-cyan-700 sm:inline"
+              >
+                Offline pronto
+              </span>
+            ) : null}
           </div>
-          <p className="text-sm text-slate-400">
-            Leitura real de partitura de bateria com avaliação rítmica via USB MIDI
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <nav
-            aria-label="Navegação principal"
-            className="flex rounded-xl border border-slate-800 bg-slate-950/80 p-1"
-          >
+          <nav aria-label="Navegação principal" className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => onSelectTab('score')}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`cursor-pointer border-b-2 px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                 activeTab === 'score'
-                  ? 'bg-sky-500/20 text-sky-200'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-900'
               }`}
             >
               Partitura
@@ -83,44 +108,77 @@ export function HeaderBar({
             <button
               type="button"
               onClick={() => onSelectTab('pads')}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`cursor-pointer border-b-2 px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                 activeTab === 'pads'
-                  ? 'bg-sky-500/20 text-sky-200'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-900'
               }`}
             >
-              Pads e Calibração
+              Pads
             </button>
             <button
               type="button"
               onClick={() => onSelectTab('midi')}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`cursor-pointer border-b-2 px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                 activeTab === 'midi'
-                  ? 'bg-sky-500/20 text-sky-200'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-900'
               }`}
             >
-              Diagnóstico MIDI
+              MIDI
             </button>
           </nav>
+        </div>
 
+        <div className="flex items-center gap-3">
           <span
-            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${badge.classes}`}
+            title={badge.label}
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${badge.textClass}`}
           >
-            <span className="h-2 w-2 rounded-full bg-current" />
-            <span>
+            <span className={`h-2 w-2 rounded-full ${badge.dotClass}`} />
+            <span className="hidden sm:inline">
               {badge.label}
-              {status === 'connected' ? ` (${connectedDeviceCount} disp.)` : ''}
+              {status === 'connected' ? ` (${connectedDeviceCount})` : ''}
             </span>
           </span>
 
           <button
             type="button"
             onClick={onReconnect}
-            className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-sm font-medium text-slate-100 transition hover:border-sky-500/60 hover:bg-slate-700 active:scale-[0.99]"
+            title={status === 'connected' ? 'Atualizar dispositivos MIDI' : 'Conectar MIDI'}
+            aria-label={status === 'connected' ? 'Atualizar dispositivos MIDI' : 'Conectar MIDI'}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-1.5 text-xs font-medium text-cyan-700 transition hover:text-cyan-900"
           >
-            {status === 'connected' ? 'Atualizar MIDI' : 'Conectar MIDI'}
+            <RefreshCw className="h-4 w-4" />
+            <span className="hidden md:inline">
+              {status === 'connected' ? 'Atualizar MIDI' : 'Conectar MIDI'}
+            </span>
           </button>
+
+          {canEnterReadingMode ? (
+            <button
+              type="button"
+              onClick={onEnterReadingMode}
+              title="Modo leitura em tela limpa (Esc para sair)"
+              aria-label="Ativar modo leitura"
+              className="inline-flex min-h-9 cursor-pointer items-center justify-center px-1.5 text-cyan-700 transition hover:text-cyan-900"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          ) : null}
+
+          {canInstallPwa ? (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              title="Instalar RealDrums como aplicativo"
+              aria-label="Instalar aplicativo"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-cyan-600 bg-white px-2.5 py-1 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-50/50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Instalar</span>
+            </button>
+          ) : null}
         </div>
       </div>
     </header>

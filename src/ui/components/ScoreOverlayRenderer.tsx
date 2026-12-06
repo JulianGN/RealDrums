@@ -287,11 +287,11 @@ export function ScoreOverlayRenderer({
             y={box.y}
             width={box.w}
             height={box.h}
-            fill={isInLoop ? 'rgba(99, 102, 241, 0.08)' : 'transparent'}
-            stroke={isInLoop ? 'rgba(99, 102, 241, 0.45)' : 'none'}
+            fill={isInLoop ? 'rgba(8, 145, 178, 0.08)' : 'transparent'}
+            stroke={isInLoop ? 'rgba(14, 116, 144, 0.45)' : 'none'}
             strokeDasharray={isInLoop ? '4 3' : undefined}
             strokeWidth={isInLoop ? 1.2 : 0}
-            className="pointer-events-auto cursor-pointer transition-colors hover:fill-sky-500/5"
+            className="pointer-events-auto cursor-pointer transition-colors hover:fill-cyan-500/5"
             onClick={() => onClickMeasure(box.measureIndex)}
           >
             <title>{`Ir para o compasso ${box.measureIndex + 1}`}</title>
@@ -306,8 +306,8 @@ export function ScoreOverlayRenderer({
         width={0}
         height={0}
         rx={4}
-        fill="rgba(14, 165, 233, 0.08)"
-        stroke="rgba(14, 165, 233, 0.32)"
+        fill="rgba(8, 145, 178, 0.06)"
+        stroke="rgba(8, 145, 178, 0.28)"
         strokeWidth={1}
         style={{ opacity: 0 }}
       />
@@ -373,7 +373,7 @@ export function ScoreOverlayRenderer({
         y1={0}
         x2={0}
         y2={0}
-        stroke="#0284c7"
+        stroke="#0891b2"
         strokeWidth={2.5}
         strokeLinecap="round"
         style={{ opacity: 0 }}
@@ -387,7 +387,7 @@ export function ScoreOverlayRenderer({
           width={0}
           height={5}
           rx={2.5}
-          fill="rgba(14, 165, 233, 0.22)"
+          fill="rgba(8, 145, 178, 0.2)"
         />
         <rect
           ref={countInMeasureFillRef}
@@ -396,7 +396,7 @@ export function ScoreOverlayRenderer({
           width={0}
           height={5}
           rx={2.5}
-          fill="#0284c7"
+          fill="#0891b2"
         />
 
         <g ref={countInPillGroupRef} transform="translate(0, 0)">
@@ -406,8 +406,8 @@ export function ScoreOverlayRenderer({
             width={172}
             height={34}
             rx={10}
-            fill="#0f172a"
-            stroke="#38bdf8"
+            fill="#171717"
+            stroke="#06b6d4"
             strokeWidth={1.5}
           />
           <text
@@ -415,12 +415,12 @@ export function ScoreOverlayRenderer({
             y={19}
             fontSize={13}
             fontWeight="bold"
-            fill="#38bdf8"
+            fill="#22d3ee"
             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
           >
             {activeBeatInBar}
           </text>
-          <text x={28} y={18} fontSize={10} fill="#cbd5e1">
+          <text x={28} y={18} fontSize={10} fill="#d4d4d4">
             {countInProgress
               ? `/${beatsPerBar} (${countInProgress.remainingSeconds.toFixed(1)}s)`
               : ''}
@@ -436,12 +436,12 @@ export function ScoreOverlayRenderer({
                 cx={92 + idx * dotSpacing}
                 cy={14}
                 r={isCurrent ? 4.5 : 3.5}
-                fill={isCurrent ? '#10b981' : isPastOrCurrent ? '#38bdf8' : '#334155'}
+                fill={isCurrent ? '#06b6d4' : isPastOrCurrent ? '#0891b2' : '#404040'}
               />
             );
           })}
 
-          <rect x={10} y={26} width={152} height={3} rx={1.5} fill="#1e293b" />
+          <rect x={10} y={26} width={152} height={3} rx={1.5} fill="#262626" />
           <rect
             ref={countInPillFillRef}
             x={10}
@@ -449,7 +449,7 @@ export function ScoreOverlayRenderer({
             width={0}
             height={3}
             rx={1.5}
-            fill="#38bdf8"
+            fill="#06b6d4"
           />
         </g>
       </g>

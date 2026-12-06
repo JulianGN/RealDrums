@@ -1,3 +1,16 @@
+import {
+  Minimize2,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings2,
+  SlidersHorizontal,
+  Square,
+  Timer,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import type {
   CountInProgress,
@@ -31,6 +44,8 @@ interface TransportBarProps {
   readonly rewindConfig: RewindPolicyConfig;
   readonly rewindBanner: RewindBannerState | null;
   readonly summary: TimingSessionSummary;
+  readonly compactMode?: boolean;
+  readonly onExitReadingMode?: () => void;
   readonly onPlay: () => void;
   readonly onPause: () => void;
   readonly onStop: () => void;
@@ -63,25 +78,25 @@ function formatLastHitLabel(summary: TimingSessionSummary): {
   const delta = summary.lastHitDeltaMs;
 
   if (!status) {
-    return { text: 'Aguardando golpe', toneClass: 'text-slate-400' };
+    return { text: 'Aguardando golpe', toneClass: 'text-neutral-400' };
   }
 
   if (status === 'extra') {
-    return { text: 'Golpe extra', toneClass: 'text-slate-300' };
+    return { text: 'Golpe extra', toneClass: 'text-neutral-600' };
   }
 
   if (delta === null) {
-    return { text: 'Sem tempo', toneClass: 'text-slate-400' };
+    return { text: 'Sem tempo', toneClass: 'text-neutral-400' };
   }
 
   const signed = `${delta >= 0 ? '+' : ''}${delta.toFixed(0)} ms`;
   if (status === 'perfect') {
-    return { text: `${signed} Perfeito`, toneClass: 'text-emerald-300' };
+    return { text: `${signed} Perfeito`, toneClass: 'text-emerald-700' };
   }
   if (status === 'early') {
-    return { text: `${signed} Adiantado`, toneClass: 'text-amber-300' };
+    return { text: `${signed} Adiantado`, toneClass: 'text-amber-700' };
   }
-  return { text: `${signed} Atrasado`, toneClass: 'text-amber-300' };
+  return { text: `${signed} Atrasado`, toneClass: 'text-amber-700' };
 }
 
 export function TransportBar({
@@ -103,6 +118,8 @@ export function TransportBar({
   rewindConfig,
   rewindBanner,
   summary,
+  compactMode = false,
+  onExitReadingMode,
   onPlay,
   onPause,
   onStop,
@@ -126,106 +143,115 @@ export function TransportBar({
   const lastHitBadge = formatLastHitLabel(summary);
   const measureIndices = Array.from({ length: Math.max(1, totalMeasures) }, (_, index) => index);
 
-  const rewindButtonLabel = !rewindConfig.enabled
-    ? 'Retorno Auto: Off'
-    : rewindConfig.mode === 'measure'
-      ? 'Retorno Auto: Compasso'
-      : 'Retorno Auto: Trecho';
-
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <section className="border-b border-neutral-100 bg-white py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             disabled={disabled}
             onClick={isPlaying || isCountingIn ? onPause : onPlay}
             title="Atalho: Barra de espaço"
-            className={`cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-              isPlaying
-                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                : isCountingIn
-                  ? 'bg-sky-400 text-slate-950 hover:bg-sky-300'
-                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              isCountingIn ? 'bg-cyan-700 hover:bg-cyan-800' : 'bg-cyan-600 hover:bg-cyan-700'
             }`}
           >
-            {isPlaying
-              ? 'Pausar (Espaço)'
-              : isCountingIn
-                ? 'Cancelar contagem (Espaço)'
-                : playbackState === 'paused'
-                  ? 'Retomar (Espaço)'
-                  : 'Tocar (Espaço)'}
+            {isPlaying ? (
+              <Pause className="h-3.5 w-3.5" />
+            ) : isCountingIn ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {isPlaying
+                ? 'Pausar'
+                : isCountingIn
+                  ? 'Cancelar'
+                  : playbackState === 'paused'
+                    ? 'Retomar'
+                    : 'Tocar'}
+            </span>
           </button>
 
           <button
             type="button"
             disabled={disabled}
             onClick={onStop}
-            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+            title="Parar e voltar ao início"
+            aria-label="Parar"
+            className="inline-flex min-h-9 cursor-pointer items-center justify-center px-1.5 text-cyan-700 transition hover:text-cyan-900 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Parar
+            <Square className="h-3.5 w-3.5" />
           </button>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-1.5 font-mono text-xs text-slate-200">
-            Comp. {totalMeasures > 0 ? currentMeasureIndex + 1 : 0}/{totalMeasures} |{' '}
+          <span className="px-1 font-mono text-xs text-neutral-600">
+            <strong className="text-neutral-900">
+              {totalMeasures > 0 ? currentMeasureIndex + 1 : 0}
+            </strong>
+            /{totalMeasures}
+            <span className="mx-1.5 text-neutral-300">·</span>
             {formatClockMs(currentTimeMs)} / {formatClockMs(totalDurationMs)}
-          </div>
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
-            <label htmlFor="count-in-select" className="text-slate-400">
-              Contagem
-            </label>
-            <select
-              id="count-in-select"
-              disabled={disabled || isPlaying || isCountingIn}
-              value={countInBars}
-              onChange={(event) => onChangeCountInBars(Number(event.target.value))}
-              className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-xs text-slate-100 outline-none focus:border-sky-500 disabled:opacity-50"
-            >
-              <option value={0}>0 (Imediato)</option>
-              <option value={1}>1 compasso</option>
-              <option value={2}>2 compassos</option>
-              <option value={3}>3 compassos</option>
-              <option value={4}>4 compassos</option>
-            </select>
-          </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          {!compactMode ? (
+            <div className="flex items-center gap-1" title="Contagem regressiva inicial">
+              <Timer className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />
+              <select
+                id="count-in-select"
+                aria-label="Compassos de contagem inicial"
+                disabled={disabled || isPlaying || isCountingIn}
+                value={countInBars}
+                onChange={(event) => onChangeCountInBars(Number(event.target.value))}
+                className="border-b border-neutral-200 bg-white py-1 text-xs text-neutral-800 outline-none focus:border-cyan-600 disabled:opacity-50"
+              >
+                <option value={0}>0 comp.</option>
+                <option value={1}>1 comp.</option>
+                <option value={2}>2 comp.</option>
+                <option value={3}>3 comp.</option>
+                <option value={4}>4 comp.</option>
+              </select>
+            </div>
+          ) : null}
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
-            <span className="text-slate-400">Vel.</span>
+          <div className="flex items-center gap-1.5">
             {[0.5, 0.75, 1.0].map((preset) => (
               <button
                 key={preset}
                 type="button"
                 disabled={disabled}
                 onClick={() => onChangePlaybackRate(preset)}
-                className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[11px] transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                className={`cursor-pointer border-b-2 px-1.5 py-1 font-mono text-[11px] transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   Math.abs(playbackRate - preset) < 0.01
-                    ? 'bg-sky-500/25 text-sky-200'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-600 font-semibold text-cyan-700'
+                    : 'border-transparent text-neutral-500 hover:text-neutral-900'
                 }`}
               >
                 {Math.round(preset * 100)}%
               </button>
             ))}
-            <input
-              aria-label="Velocidade percentual"
-              type="range"
-              disabled={disabled}
-              min={40}
-              max={120}
-              step={5}
-              value={speedPercent}
-              onChange={(event) => onChangePlaybackRate(Number(event.target.value) / 100)}
-              className="w-20 accent-sky-400"
-            />
-            <span className="w-10 text-right font-mono text-slate-200">{speedPercent}%</span>
+            {!compactMode ? (
+              <>
+                <input
+                  aria-label="Velocidade percentual"
+                  type="range"
+                  disabled={disabled}
+                  min={40}
+                  max={120}
+                  step={5}
+                  value={speedPercent}
+                  onChange={(event) => onChangePlaybackRate(Number(event.target.value) / 100)}
+                  className="w-14 accent-cyan-600"
+                />
+                <span className="w-8 text-right font-mono text-neutral-700">{speedPercent}%</span>
+              </>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
-            <label htmlFor="manual-bpm-input" className="text-slate-400">
+          <div className="flex items-center gap-1">
+            <label htmlFor="manual-bpm-input" className="text-neutral-400">
               BPM
             </label>
             <input
@@ -241,140 +267,177 @@ export function TransportBar({
                   onChangeManualBpm(parsed);
                 }
               }}
-              className="w-14 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-slate-100 outline-none focus:border-sky-500 disabled:opacity-40"
+              className="w-12 border-b border-neutral-200 bg-white py-0.5 text-right font-mono text-neutral-900 outline-none focus:border-cyan-600 disabled:opacity-40"
             />
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onToggleMetronomeMute(!metronomeMuted)}
-              className={`cursor-pointer rounded px-2 py-0.5 font-medium transition ${
-                metronomeMuted ? 'bg-slate-800 text-slate-400' : 'bg-sky-500/20 text-sky-200'
+              title={metronomeMuted ? 'Ativar metrônomo' : 'Silenciar metrônomo'}
+              aria-label={metronomeMuted ? 'Ativar metrônomo' : 'Silenciar metrônomo'}
+              className={`cursor-pointer p-1 transition ${
+                metronomeMuted
+                  ? 'text-neutral-400 hover:text-neutral-700'
+                  : 'text-cyan-700 hover:text-cyan-900'
               }`}
             >
-              {metronomeMuted ? 'Metrônomo Mudo' : 'Metrônomo Ativo'}
+              {metronomeMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
-            <input
-              aria-label="Volume do metrônomo"
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(metronomeVolume * 100)}
-              onChange={(event) => onChangeMetronomeVolume(Number(event.target.value) / 100)}
-              className="w-16 accent-sky-400"
-            />
+            {!compactMode ? (
+              <input
+                aria-label="Volume do metrônomo"
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(metronomeVolume * 100)}
+                onChange={(event) => onChangeMetronomeVolume(Number(event.target.value) / 100)}
+                className="w-12 accent-cyan-600"
+              />
+            ) : null}
           </div>
 
-          <div className="flex items-center overflow-hidden rounded-xl border border-slate-700 bg-slate-800 text-xs">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={onToggleRewindEnabled}
-              className={`cursor-pointer px-3 py-1.5 font-semibold transition ${
+              title={
                 rewindConfig.enabled
-                  ? 'bg-indigo-500/30 text-indigo-100 hover:bg-indigo-500/40'
-                  : 'text-slate-300 hover:bg-slate-700'
+                  ? 'Retorno automático ativo (clique para desativar)'
+                  : 'Ativar retorno automático ao errar'
+              }
+              aria-label="Alternar retorno automático"
+              className={`inline-flex cursor-pointer items-center gap-1 border-b-2 px-1.5 py-1 font-medium transition ${
+                rewindConfig.enabled
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-800'
               }`}
             >
-              {rewindButtonLabel}
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {!rewindConfig.enabled
+                  ? 'Retorno'
+                  : rewindConfig.mode === 'measure'
+                    ? 'Compasso'
+                    : 'Trecho'}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setShowRewindSettings((prev) => !prev)}
-              className={`cursor-pointer border-l border-slate-700 px-2.5 py-1.5 font-medium transition ${
-                showRewindSettings
-                  ? 'bg-indigo-500/20 text-indigo-200'
-                  : 'text-slate-400 hover:bg-slate-700 hover:text-slate-200'
-              }`}
-            >
-              Config.
-            </button>
+            {!compactMode ? (
+              <button
+                type="button"
+                onClick={() => setShowRewindSettings((prev) => !prev)}
+                title="Configurar retorno automático"
+                aria-label="Configurar retorno automático"
+                className={`cursor-pointer p-1 transition ${
+                  showRewindSettings ? 'text-cyan-900' : 'text-cyan-700 hover:text-cyan-900'
+                }`}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowCalibration((prev) => !prev)}
-            className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-              showCalibration
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
-                : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            Calibração
-          </button>
+          {!compactMode ? (
+            <button
+              type="button"
+              onClick={() => setShowCalibration((prev) => !prev)}
+              title="Calibração e tolerâncias"
+              aria-label="Calibração e tolerâncias"
+              className={`cursor-pointer border-b-2 px-1.5 py-1 transition ${
+                showCalibration
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-cyan-700 hover:text-cyan-900'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            </button>
+          ) : onExitReadingMode ? (
+            <button
+              type="button"
+              onClick={onExitReadingMode}
+              title="Sair do modo leitura (Esc)"
+              aria-label="Sair do modo leitura"
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1 px-1.5 text-xs font-medium text-cyan-700 transition hover:text-cyan-900"
+            >
+              <Minimize2 className="h-4 w-4" />
+            </button>
+          ) : null}
         </div>
       </div>
 
       {isCountingIn && countInProgress ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2.5 text-xs text-sky-100">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-l-2 border-cyan-600 px-3 py-1 text-xs text-neutral-800">
           <span className="font-semibold">
-            Prepare-se na bateria: tempo {countInProgress.currentBeat} de{' '}
-            {countInProgress.totalBeats}
+            Prepare-se: tempo {countInProgress.currentBeat} de {countInProgress.totalBeats}
           </span>
-          <span className="font-mono font-bold text-sky-300">
-            Iniciando em {countInProgress.remainingSeconds.toFixed(1)} s
+          <span className="font-mono font-bold text-cyan-700">
+            {countInProgress.remainingSeconds.toFixed(1)} s
           </span>
         </div>
       ) : null}
 
       {rewindBanner ? (
         <div
-          className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs ${
+          className={`mt-2 flex flex-wrap items-center justify-between gap-2 border-l-2 px-3 py-1 text-xs ${
             rewindBanner.kind === 'max_repeats_paused'
-              ? 'border-amber-500/40 bg-amber-500/15 text-amber-100'
-              : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-100'
+              ? 'border-amber-500 text-amber-900'
+              : 'border-cyan-600 text-neutral-900'
           }`}
         >
           <span className="font-medium">{rewindBanner.message}</span>
           <button
             type="button"
             onClick={onDismissRewindBanner}
-            className="cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-white/10"
+            aria-label="Fechar aviso"
+            className="cursor-pointer p-0.5 text-cyan-700 hover:text-cyan-900"
           >
-            Fechar
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1">
-            <span className="text-slate-400">Precisão: </span>
-            <span className="font-mono font-bold text-white">{summary.accuracyPercent}%</span>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1">
-            <span className="text-slate-400">Perfeito: </span>
-            <span className="font-mono font-semibold text-emerald-300">{summary.perfectCount}</span>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1">
-            <span className="text-slate-400">Leve desvio: </span>
-            <span className="font-mono font-semibold text-amber-300">
-              {summary.earlyWithinCount + summary.lateWithinCount}
+      {!compactMode ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 pt-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <span>
+              <span className="text-neutral-400">Precisão </span>
+              <strong className="font-mono text-neutral-900">{summary.accuracyPercent}%</strong>
+            </span>
+            <span>
+              <span className="text-neutral-400">Perfeito </span>
+              <strong className="font-mono text-emerald-700">{summary.perfectCount}</strong>
+            </span>
+            <span>
+              <span className="text-neutral-400">Desvio </span>
+              <strong className="font-mono text-amber-700">
+                {summary.earlyWithinCount + summary.lateWithinCount}
+              </strong>
+            </span>
+            <span>
+              <span className="text-neutral-400">Fora/Miss </span>
+              <strong className="font-mono text-rose-700">
+                {summary.outOfToleranceCount + summary.missCount}
+              </strong>
             </span>
           </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1">
-            <span className="text-slate-400">Fora / Miss: </span>
-            <span className="font-mono font-semibold text-rose-300">
-              {summary.outOfToleranceCount + summary.missCount}
-            </span>
+
+          <div className="flex items-center gap-3 font-mono">
+            {summary.averageDeltaMs !== null ? (
+              <span className="text-neutral-400">
+                Média {summary.averageDeltaMs >= 0 ? '+' : ''}
+                {summary.averageDeltaMs.toFixed(1)} ms
+              </span>
+            ) : null}
+            <span className={`font-semibold ${lastHitBadge.toneClass}`}>{lastHitBadge.text}</span>
           </div>
         </div>
+      ) : null}
 
-        <div className="flex items-center gap-3 font-mono">
-          {summary.averageDeltaMs !== null ? (
-            <span className="text-slate-400">
-              Média: {summary.averageDeltaMs >= 0 ? '+' : ''}
-              {summary.averageDeltaMs.toFixed(1)} ms
-            </span>
-          ) : null}
-          <span className={`font-semibold ${lastHitBadge.toneClass}`}>{lastHitBadge.text}</span>
-        </div>
-      </div>
-
-      {showRewindSettings ? (
-        <div className="mt-3 grid gap-3 border-t border-slate-800/80 pt-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-            <div className="mb-2 font-medium text-slate-300">Modo de retorno</div>
+      {!compactMode && showRewindSettings ? (
+        <div className="mt-3 grid gap-4 border-t border-neutral-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="text-xs">
+            <div className="mb-1.5 font-semibold text-neutral-800">Modo de retorno</div>
             <div className="flex flex-col gap-2">
               <select
                 aria-label="Modo de retorno"
@@ -382,7 +445,7 @@ export function TransportBar({
                 onChange={(event) =>
                   onUpdateRewindConfig({ mode: event.target.value as RewindMode })
                 }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
               >
                 <option value="measure">Compasso atual</option>
                 <option value="passage">Trecho maior</option>
@@ -397,7 +460,7 @@ export function TransportBar({
                       passageStrategy: event.target.value as PassageStrategy,
                     })
                   }
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                  className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
                 >
                   <option value="lookback">Recuar N compassos</option>
                   <option value="loop_ab">Trecho A/B fixo</option>
@@ -406,8 +469,8 @@ export function TransportBar({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-            <div className="mb-2 font-medium text-slate-300">
+          <div className="text-xs">
+            <div className="mb-1.5 font-semibold text-neutral-800">
               {rewindConfig.mode === 'measure'
                 ? 'Regra do compasso'
                 : rewindConfig.passageStrategy === 'lookback'
@@ -416,8 +479,8 @@ export function TransportBar({
             </div>
 
             {rewindConfig.mode === 'measure' ? (
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                Volta ao início do compasso do erro (ou ao anterior se o erro ocorrer nos primeiros{' '}
+              <p className="text-[11px] leading-relaxed text-neutral-500">
+                Volta ao início do compasso do erro (ou ao anterior se nos primeiros{' '}
                 {rewindConfig.earlyMeasureGraceMs} ms).
               </p>
             ) : rewindConfig.passageStrategy === 'lookback' ? (
@@ -427,7 +490,7 @@ export function TransportBar({
                 onChange={(event) =>
                   onUpdateRewindConfig({ lookbackMeasures: Number(event.target.value) })
                 }
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                className="w-full border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
               >
                 <option value={1}>Recuar 1 compasso</option>
                 <option value={2}>Recuar 2 compassos</option>
@@ -442,11 +505,11 @@ export function TransportBar({
                   onChange={(event) =>
                     onUpdateRewindConfig({ loopStartMeasureIndex: Number(event.target.value) })
                   }
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                  className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
                 >
                   {measureIndices.map((idx) => (
                     <option key={`a-${idx}`} value={idx}>
-                      A: Comp. {idx + 1}
+                      A: {idx + 1}
                     </option>
                   ))}
                 </select>
@@ -456,13 +519,13 @@ export function TransportBar({
                   onChange={(event) =>
                     onUpdateRewindConfig({ loopEndMeasureIndex: Number(event.target.value) })
                   }
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                  className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
                 >
                   {measureIndices
                     .filter((idx) => idx >= rewindConfig.loopStartMeasureIndex)
                     .map((idx) => (
                       <option key={`b-${idx}`} value={idx}>
-                        B: Comp. {idx + 1}
+                        B: {idx + 1}
                       </option>
                     ))}
                 </select>
@@ -470,29 +533,29 @@ export function TransportBar({
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-            <div className="mb-2 font-medium text-slate-300">Gatilhos e contagem</div>
+          <div className="text-xs">
+            <div className="mb-1.5 font-semibold text-neutral-800">Gatilhos e tolerância</div>
             <div className="flex flex-col gap-2">
-              <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+              <label className="flex cursor-pointer items-center gap-2 text-neutral-700">
                 <input
                   type="checkbox"
                   checked={rewindConfig.triggerOnOutOfTolerance}
                   onChange={(event) =>
                     onUpdateRewindConfig({ triggerOnOutOfTolerance: event.target.checked })
                   }
-                  className="h-3.5 w-3.5 accent-indigo-400"
+                  className="h-3.5 w-3.5 accent-cyan-600"
                 />
                 <span>Erro fora da tolerância</span>
               </label>
 
-              <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+              <label className="flex cursor-pointer items-center gap-2 text-neutral-700">
                 <input
                   type="checkbox"
                   checked={rewindConfig.triggerOnMiss}
                   onChange={(event) =>
                     onUpdateRewindConfig({ triggerOnMiss: event.target.checked })
                   }
-                  className="h-3.5 w-3.5 accent-indigo-400"
+                  className="h-3.5 w-3.5 accent-cyan-600"
                 />
                 <span>Nota perdida (Miss)</span>
               </label>
@@ -503,14 +566,14 @@ export function TransportBar({
                 onChange={(event) =>
                   onUpdateRewindConfig({ allowedErrorsPerMeasure: Number(event.target.value) })
                 }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 outline-none focus:border-indigo-500"
+                className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
               >
-                <option value={0}>Tolerar: 0 erros/comp. (1º volta)</option>
-                <option value={1}>Tolerar: 1 erro por compasso</option>
-                <option value={2}>Tolerar: 2 erros por compasso</option>
-                <option value={3}>Tolerar: 3 erros por compasso</option>
-                <option value={4}>Tolerar: 4 erros por compasso</option>
-                <option value={5}>Tolerar: 5 erros por compasso</option>
+                <option value={0}>Tolerar: 0 erros/comp.</option>
+                <option value={1}>Tolerar: 1 erro/comp.</option>
+                <option value={2}>Tolerar: 2 erros/comp.</option>
+                <option value={3}>Tolerar: 3 erros/comp.</option>
+                <option value={4}>Tolerar: 4 erros/comp.</option>
+                <option value={5}>Tolerar: 5 erros/comp.</option>
               </select>
 
               <select
@@ -519,17 +582,17 @@ export function TransportBar({
                 onChange={(event) =>
                   onUpdateRewindConfig({ countInBars: Number(event.target.value) })
                 }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 outline-none focus:border-indigo-500"
+                className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
               >
-                <option value={0}>Retomar imediato (0)</option>
-                <option value={1}>Count-in: 1 compasso</option>
-                <option value={2}>Count-in: 2 compassos</option>
+                <option value={0}>Retomar imediato</option>
+                <option value={1}>Count-in: 1 comp.</option>
+                <option value={2}>Count-in: 2 comp.</option>
               </select>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-            <div className="mb-2 font-medium text-slate-300">Anti-travamento</div>
+          <div className="text-xs">
+            <div className="mb-1.5 font-semibold text-neutral-800">Anti-travamento</div>
             <div className="flex flex-col gap-2">
               <select
                 aria-label="Limite de repetições consecutivas"
@@ -537,7 +600,7 @@ export function TransportBar({
                 onChange={(event) =>
                   onUpdateRewindConfig({ maxConsecutiveRepeats: Number(event.target.value) })
                 }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500"
+                className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600"
               >
                 <option value={0}>Repetições: Ilimitadas</option>
                 <option value={2}>Máximo: 2 repetições</option>
@@ -554,24 +617,24 @@ export function TransportBar({
                     onMaxRepeatsAction: event.target.value as MaxRepeatsAction,
                   })
                 }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-40"
+                className="border-b border-neutral-200 bg-white py-1 text-neutral-900 outline-none focus:border-cyan-600 disabled:opacity-40"
               >
-                <option value="pause">Ao atingir limite: Pausar</option>
-                <option value="continue">Ao atingir limite: Avançar</option>
+                <option value="pause">Ao atingir: Pausar</option>
+                <option value="continue">Ao atingir: Avançar</option>
               </select>
             </div>
           </div>
         </div>
       ) : null}
 
-      {showCalibration ? (
-        <div className="mt-3 grid gap-3 border-t border-slate-800/80 pt-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+      {!compactMode && showCalibration ? (
+        <div className="mt-3 grid gap-4 border-t border-neutral-100 pt-3 sm:grid-cols-3">
+          <div>
             <div className="mb-1 flex items-center justify-between text-xs">
-              <label htmlFor="offset-ms-slider" className="text-slate-300">
+              <label htmlFor="offset-ms-slider" className="font-medium text-neutral-700">
                 Offset de hardware
               </label>
-              <span className="font-mono text-sky-300">
+              <span className="font-mono font-semibold text-cyan-700">
                 {offsetMs >= 0 ? `+${offsetMs}` : offsetMs} ms
               </span>
             </div>
@@ -583,19 +646,18 @@ export function TransportBar({
               step={2}
               value={offsetMs}
               onChange={(event) => onChangeOffsetMs(Number(event.target.value))}
-              className="w-full accent-sky-400"
+              className="w-full accent-cyan-600"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Compensa atraso de USB MIDI ou saída de áudio.
-            </p>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div>
             <div className="mb-1 flex items-center justify-between text-xs">
-              <label htmlFor="perfect-ms-slider" className="text-slate-300">
+              <label htmlFor="perfect-ms-slider" className="font-medium text-neutral-700">
                 Faixa Perfeita
               </label>
-              <span className="font-mono text-emerald-300">+/- {perfectWindowMs} ms</span>
+              <span className="font-mono font-semibold text-emerald-700">
+                +/- {perfectWindowMs} ms
+              </span>
             </div>
             <input
               id="perfect-ms-slider"
@@ -605,19 +667,18 @@ export function TransportBar({
               step={5}
               value={perfectWindowMs}
               onChange={(event) => onChangeTolerance(Number(event.target.value), toleranceWindowMs)}
-              className="w-full accent-emerald-400"
+              className="w-full accent-emerald-600"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Margem considerada exatamente no tempo.
-            </p>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div>
             <div className="mb-1 flex items-center justify-between text-xs">
-              <label htmlFor="tolerance-ms-slider" className="text-slate-300">
+              <label htmlFor="tolerance-ms-slider" className="font-medium text-neutral-700">
                 Tolerância Aceita
               </label>
-              <span className="font-mono text-amber-300">+/- {toleranceWindowMs} ms</span>
+              <span className="font-mono font-semibold text-amber-700">
+                +/- {toleranceWindowMs} ms
+              </span>
             </div>
             <input
               id="tolerance-ms-slider"
@@ -627,11 +688,8 @@ export function TransportBar({
               step={5}
               value={toleranceWindowMs}
               onChange={(event) => onChangeTolerance(perfectWindowMs, Number(event.target.value))}
-              className="w-full accent-amber-400"
+              className="w-full accent-amber-600"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Limite antes de marcar erro fora de tolerância.
-            </p>
           </div>
         </div>
       ) : null}

@@ -1,3 +1,4 @@
+import { Download, Plus, Radio, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   DRUM_PIECE_CATALOG,
@@ -137,7 +138,7 @@ export function PadMappingPanel({
   const zoneNotes = padMapping.getHiHatZoneNotes();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6 bg-white">
       <input
         ref={importInputRef}
         type="file"
@@ -154,30 +155,31 @@ export function PadMappingPanel({
 
       {feedback ? (
         <div
-          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+          className={`flex items-center justify-between gap-3 border-l-2 px-3 py-1.5 text-xs ${
             feedback.tone === 'success'
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-100'
-              : 'border-rose-500/40 bg-rose-500/15 text-rose-100'
+              ? 'border-cyan-600 text-neutral-900'
+              : 'border-rose-600 text-rose-900'
           }`}
         >
           <span>{feedback.text}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="cursor-pointer rounded px-2 py-0.5 font-semibold hover:bg-white/10"
+            aria-label="Fechar aviso"
+            className="cursor-pointer p-0.5 text-cyan-700 hover:text-cyan-900"
           >
-            Fechar
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       ) : null}
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5">
+      <section className="border-b border-neutral-100 pb-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-1 flex-col gap-1.5 sm:max-w-sm">
-            <label htmlFor="drum-profile-name" className="text-xs font-medium text-slate-400">
-              Nome do perfil de bateria (salvo automaticamente)
+          <div className="flex flex-1 flex-col gap-1 sm:max-w-sm">
+            <label htmlFor="drum-profile-name" className="text-xs font-medium text-neutral-500">
+              Perfil de bateria
             </label>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
               <input
                 id="drum-profile-name"
                 type="text"
@@ -189,32 +191,36 @@ export function PadMappingPanel({
                     handleSaveProfileName();
                   }
                 }}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                className="w-full border-b border-neutral-200 bg-white py-1 text-sm text-neutral-900 outline-none focus:border-cyan-600"
               />
               <button
                 type="button"
                 onClick={handleSaveProfileName}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                className="cursor-pointer px-2 py-1 text-xs font-semibold text-cyan-700 hover:text-cyan-900"
               >
                 Salvar
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
               onClick={handleExport}
-              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+              title="Exportar perfil em JSON"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-cyan-700 hover:text-cyan-900"
             >
-              Exportar perfil (.json)
+              <Download className="h-3.5 w-3.5" />
+              <span>Exportar</span>
             </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+              title="Importar perfil JSON"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-cyan-700 hover:text-cyan-900"
             >
-              Importar perfil (.json)
+              <Upload className="h-3.5 w-3.5" />
+              <span>Importar</span>
             </button>
             <button
               type="button"
@@ -226,9 +232,11 @@ export function PadMappingPanel({
                   text: 'Mapa de pads restaurado para General MIDI padrão.',
                 });
               }}
-              className="cursor-pointer rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
+              title="Restaurar mapeamento padrão GM"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-cyan-700 hover:text-cyan-900"
             >
-              Restaurar padrão GM
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Padrão GM</span>
             </button>
             <button
               type="button"
@@ -240,37 +248,37 @@ export function PadMappingPanel({
                   text: 'Todas as preferências foram restauradas para o padrão.',
                 });
               }}
-              className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/20"
+              title="Resetar todas as preferências"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-rose-700 hover:text-rose-900"
             >
-              Resetar tudo
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Resetar</span>
             </button>
           </div>
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              Mapeamento de Pads com Modo Aprendizado
-            </h2>
-            <p className="text-xs text-slate-400">
-              Clique em &quot;Aprender pad&quot; na peça desejada e bata no pad físico da bateria
-              para vincular o código MIDI automaticamente.
-            </p>
-          </div>
+      <section>
+        <div className="mb-3">
+          <h2 className="text-sm font-semibold text-neutral-900">
+            Mapeamento de Pads com Aprendizado
+          </h2>
+          <p className="text-xs text-neutral-500">
+            Clique no ícone de aprendizado da peça desejada e bata no pad físico para vincular o
+            código MIDI.
+          </p>
         </div>
 
         {learningPiece ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/50 bg-sky-500/15 px-4 py-3 text-xs text-sky-100">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-l-2 border-cyan-600 px-3 py-2 text-xs text-neutral-900">
             <span className="font-semibold">
-              Ouvindo MIDI... Bata agora no pad físico para vincular a{' '}
-              <span className="text-sky-300">{getDrumPieceMetadata(learningPiece).label}</span>.
+              Ouvindo MIDI... Bata no pad físico para vincular a{' '}
+              <span className="text-cyan-700">{getDrumPieceMetadata(learningPiece).label}</span>.
             </span>
             <button
               type="button"
               onClick={() => setLearningPiece(null)}
-              className="cursor-pointer rounded-lg border border-sky-400/40 bg-slate-900/80 px-3 py-1 font-semibold text-sky-200 hover:bg-slate-800"
+              className="cursor-pointer text-xs font-semibold text-cyan-700 hover:text-cyan-900"
             >
               Cancelar
             </button>
@@ -285,41 +293,41 @@ export function PadMappingPanel({
             return (
               <div
                 key={item.piece}
-                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
-                  isLearning ? 'border-sky-400 bg-sky-500/10' : 'border-slate-800 bg-slate-950/60'
+                className={`flex flex-col justify-between border-b pb-3 transition ${
+                  isLearning ? 'border-cyan-600' : 'border-neutral-100'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-slate-100">{item.label}</span>
+                    <span className="text-sm font-semibold text-neutral-900">{item.label}</span>
                     <button
                       type="button"
                       onClick={() => setLearningPiece(isLearning ? null : item.piece)}
-                      className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                        isLearning
-                          ? 'bg-sky-400 text-slate-950'
-                          : 'border border-slate-700 bg-slate-800 text-slate-200 hover:border-sky-500/50 hover:bg-slate-700'
+                      title={isLearning ? 'Cancelar aprendizado' : 'Aprender nota MIDI pelo pad'}
+                      className={`inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold transition ${
+                        isLearning ? 'text-cyan-700 underline' : 'text-cyan-700 hover:text-cyan-900'
                       }`}
                     >
-                      {isLearning ? 'Ouvindo...' : 'Aprender pad'}
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>{isLearning ? 'Ouvindo...' : 'Aprender'}</span>
                     </button>
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {notes.length === 0 ? (
-                      <span className="text-[11px] text-slate-500">Nenhuma nota vinculada</span>
+                      <span className="text-[11px] text-neutral-400">Nenhuma nota vinculada</span>
                     ) : (
                       notes.map((midiNote) => (
                         <span
                           key={midiNote}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-xs text-slate-200"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-neutral-700"
                         >
                           <span>{midiNote}</span>
                           <button
                             type="button"
                             aria-label={`Remover nota ${midiNote} de ${item.label}`}
                             onClick={() => onUpdatePadMapping(padMapping.withoutNote(midiNote))}
-                            className="cursor-pointer text-slate-400 hover:text-rose-300"
+                            className="cursor-pointer text-neutral-400 hover:text-rose-600"
                           >
                             ×
                           </button>
@@ -329,7 +337,7 @@ export function PadMappingPanel({
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center gap-1.5 border-t border-slate-800/80 pt-2.5">
+                <div className="mt-2 flex items-center gap-1.5">
                   <input
                     type="number"
                     min={0}
@@ -348,14 +356,16 @@ export function PadMappingPanel({
                         handleAddManualNote(item.piece);
                       }
                     }}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
+                    className="w-full border-b border-neutral-200 bg-white py-1 font-mono text-xs text-neutral-900 outline-none focus:border-cyan-600"
                   />
                   <button
                     type="button"
                     onClick={() => handleAddManualNote(item.piece)}
-                    className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                    title={`Adicionar nota para ${item.label}`}
+                    aria-label={`Adicionar nota para ${item.label}`}
+                    className="cursor-pointer p-1 text-cyan-700 hover:text-cyan-900"
                   >
-                    +
+                    <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
@@ -364,23 +374,23 @@ export function PadMappingPanel({
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5">
-          <h2 className="text-base font-semibold text-white">
+      <div className="grid gap-6 border-t border-neutral-100 pt-5 lg:grid-cols-2">
+        <section>
+          <h2 className="text-sm font-semibold text-neutral-900">
             Calibração do Pedal de Chimbal (CC4)
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-neutral-500">
             Define o ponto de corte entre chimbal aberto e fechado quando o módulo envia CC4.
           </p>
 
-          <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+          <div className="mt-4">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Leitura atual do pedal:</span>
-              <span className="font-mono font-semibold text-sky-300">{cc4StatusLabel}</span>
+              <span className="text-neutral-500">Leitura atual do pedal:</span>
+              <span className="font-mono font-semibold text-cyan-700">{cc4StatusLabel}</span>
             </div>
-            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
               <div
-                className="h-full rounded-full bg-sky-400 transition-all duration-100"
+                className="h-full rounded-full bg-cyan-600 transition-all duration-100"
                 style={{
                   width: `${hiHatPedalCc4 === null ? 0 : Math.round((hiHatPedalCc4 / 127) * 100)}%`,
                 }}
@@ -388,10 +398,12 @@ export function PadMappingPanel({
             </div>
 
             <div className="mt-4 flex items-center justify-between text-xs">
-              <label htmlFor="cc4-threshold-slider" className="text-slate-300">
+              <label htmlFor="cc4-threshold-slider" className="text-neutral-700">
                 Limiar CC4 (abaixo = aberto, igual/acima = fechado)
               </label>
-              <span className="font-mono font-bold text-white">{padMapping.hiHatCcThreshold}</span>
+              <span className="font-mono font-bold text-neutral-900">
+                {padMapping.hiHatCcThreshold}
+              </span>
             </div>
             <input
               id="cc4-threshold-slider"
@@ -402,28 +414,30 @@ export function PadMappingPanel({
               onChange={(event) =>
                 onUpdatePadMapping(padMapping.withHiHatCcThreshold(Number(event.target.value)))
               }
-              className="mt-2 w-full accent-sky-400"
+              className="mt-2 w-full accent-cyan-600"
             />
-            <p className="mt-2 text-[11px] text-slate-500">
+            <p className="mt-2 text-[11px] text-neutral-400">
               Notas da zona de chimbal controladas por CC4:{' '}
               {zoneNotes.length > 0 ? zoneNotes.join(', ') : 'Nenhuma'}.
             </p>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5">
-          <h2 className="text-base font-semibold text-white">Preferências de Tempo e Calibração</h2>
-          <p className="mt-1 text-xs text-slate-400">
+        <section>
+          <h2 className="text-sm font-semibold text-neutral-900">
+            Preferências de Tempo e Calibração
+          </h2>
+          <p className="mt-1 text-xs text-neutral-500">
             Todas as alterações são salvas automaticamente e aplicadas na partitura.
           </p>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="text-xs">
               <div className="mb-1 flex justify-between">
-                <label htmlFor="calib-offset-slider" className="text-slate-300">
+                <label htmlFor="calib-offset-slider" className="text-neutral-700">
                   Offset de hardware
                 </label>
-                <span className="font-mono text-sky-300">
+                <span className="font-mono font-semibold text-cyan-700">
                   {settings.offsetMs >= 0 ? `+${settings.offsetMs}` : settings.offsetMs} ms
                 </span>
               </div>
@@ -435,16 +449,18 @@ export function PadMappingPanel({
                 step={2}
                 value={settings.offsetMs}
                 onChange={(event) => onUpdateSettings({ offsetMs: Number(event.target.value) })}
-                className="w-full accent-sky-400"
+                className="w-full accent-cyan-600"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="text-xs">
               <div className="mb-1 flex justify-between">
-                <label htmlFor="calib-retrigger-slider" className="text-slate-300">
+                <label htmlFor="calib-retrigger-slider" className="text-neutral-700">
                   Anti-retrigger
                 </label>
-                <span className="font-mono text-sky-300">{settings.retriggerWindowMs} ms</span>
+                <span className="font-mono font-semibold text-cyan-700">
+                  {settings.retriggerWindowMs} ms
+                </span>
               </div>
               <input
                 id="calib-retrigger-slider"
@@ -456,16 +472,16 @@ export function PadMappingPanel({
                 onChange={(event) =>
                   onUpdateSettings({ retriggerWindowMs: Number(event.target.value) })
                 }
-                className="w-full accent-sky-400"
+                className="w-full accent-cyan-600"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="text-xs">
               <div className="mb-1 flex justify-between">
-                <label htmlFor="calib-perfect-slider" className="text-slate-300">
+                <label htmlFor="calib-perfect-slider" className="text-neutral-700">
                   Faixa Perfeita
                 </label>
-                <span className="font-mono text-emerald-300">
+                <span className="font-mono font-semibold text-emerald-700">
                   +/- {settings.perfectWindowMs} ms
                 </span>
               </div>
@@ -483,16 +499,16 @@ export function PadMappingPanel({
                     toleranceWindowMs: Math.max(nextPerfect, settings.toleranceWindowMs),
                   });
                 }}
-                className="w-full accent-emerald-400"
+                className="w-full accent-emerald-600"
               />
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
+            <div className="text-xs">
               <div className="mb-1 flex justify-between">
-                <label htmlFor="calib-tolerance-slider" className="text-slate-300">
+                <label htmlFor="calib-tolerance-slider" className="text-neutral-700">
                   Tolerância Aceita
                 </label>
-                <span className="font-mono text-amber-300">
+                <span className="font-mono font-semibold text-amber-700">
                   +/- {settings.toleranceWindowMs} ms
                 </span>
               </div>
@@ -510,7 +526,7 @@ export function PadMappingPanel({
                     perfectWindowMs: Math.min(settings.perfectWindowMs, nextTolerance),
                   });
                 }}
-                className="w-full accent-amber-400"
+                className="w-full accent-amber-600"
               />
             </div>
           </div>

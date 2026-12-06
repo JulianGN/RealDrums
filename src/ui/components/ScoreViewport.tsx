@@ -1,3 +1,4 @@
+import { FolderOpen, Music2 } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 import type { CountInProgress, CursorFrameListener } from '../../application/usePracticeSession.ts';
 import {
@@ -67,8 +68,8 @@ export function ScoreViewport({
           onDropFile(file);
         }
       }}
-      className={`relative rounded-2xl border transition ${
-        isDragging ? 'border-sky-400 bg-sky-500/10' : 'border-slate-800 bg-slate-900/60'
+      className={`relative bg-white transition ${
+        isDragging ? 'ring-1 ring-cyan-500/50 bg-cyan-50/15' : ''
       }`}
     >
       <input
@@ -86,35 +87,37 @@ export function ScoreViewport({
       />
 
       {errorMessage ? (
-        <div className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+        <div className="border-l-2 border-rose-500 px-3 py-2 text-xs text-rose-800">
           {errorMessage}
         </div>
       ) : null}
 
       {status === 'empty' ? (
-        <div className="flex flex-col items-center justify-center px-6 py-20 text-center">
+        <div className="flex flex-col items-center justify-center px-6 py-24 text-center">
           <div className="max-w-md space-y-3">
-            <h2 className="text-lg font-semibold text-white">
+            <h2 className="text-lg font-semibold text-neutral-900">
               Importe uma partitura de bateria para começar
             </h2>
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-neutral-500">
               Arraste um arquivo Guitar Pro (.gp, .gp3 a .gp5, .gpx) ou MusicXML (.musicxml, .mxl)
               para esta área, ou carregue o groove de exemplo.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-cyan-600 bg-white px-4 py-2 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50/50"
               >
-                Selecionar arquivo
+                <FolderOpen className="h-4 w-4" />
+                <span>Abrir partitura</span>
               </button>
               <button
                 type="button"
                 onClick={onLoadSample}
-                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-100 transition hover:bg-slate-700"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 px-2 py-2 text-sm font-medium text-cyan-700 transition hover:text-cyan-900"
               >
-                Carregar groove de exemplo
+                <Music2 className="h-4 w-4" />
+                <span>Carregar exemplo</span>
               </button>
             </div>
           </div>
@@ -122,14 +125,14 @@ export function ScoreViewport({
       ) : null}
 
       {status === 'loading' || isRendering ? (
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2 text-xs text-sky-300">
+        <div className="px-2 py-2 text-xs font-medium text-cyan-700">
           <span>Renderizando partitura...</span>
         </div>
       ) : null}
 
-      <div className={status === 'empty' ? 'invisible h-0 overflow-hidden' : 'block p-3 sm:p-5'}>
+      <div className={status === 'empty' ? 'invisible h-0 overflow-hidden' : 'block'}>
         <div
-          className={`rounded-xl bg-white p-3 text-slate-900 shadow-lg sm:p-6 ${
+          className={`bg-white py-3 text-neutral-900 sm:py-5 ${
             layoutMode === 'horizontal' ? 'overflow-x-auto' : 'overflow-x-hidden'
           }`}
         >
@@ -149,24 +152,24 @@ export function ScoreViewport({
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 bg-white py-2 text-[11px] text-neutral-500">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              <span className="h-2 w-2 rounded-full bg-emerald-600" />
               No tempo
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
               Leve desvio
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+              <span className="h-2 w-2 rounded-full bg-rose-600" />
               Fora / Miss
             </span>
           </div>
           <span>
-            Clique em qualquer compasso para posicionar | Atalhos: Espaço (Tocar/Pausar), B/V
-            (Bumbo), F/J (Caixa), D (Chimbal), E (HH Aberto), U (Crash)
+            Clique no compasso para posicionar · Espaço (Tocar/Pausar) · B/V (Bumbo) · F/J (Caixa) ·
+            D (Chimbal) · E (HH Aberto) · U (Crash)
           </span>
         </div>
       </div>

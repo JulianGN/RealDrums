@@ -1,3 +1,15 @@
+import {
+  Columns3,
+  Crosshair,
+  FileText,
+  FolderOpen,
+  Layers,
+  ListMusic,
+  Music2,
+  TableProperties,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { useRef } from 'react';
 import { SUPPORTED_SCORE_EXTENSIONS } from '../../application/useScoreSession.ts';
 import type { ScoreMappingMode } from '../../domain/score/scorePercussionMapper.ts';
@@ -43,7 +55,7 @@ export function ScoreToolbar({
   const acceptExtensions = SUPPORTED_SCORE_EXTENSIONS.join(',');
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
+    <section className="border-b border-neutral-100 bg-white py-2">
       <input
         ref={fileInputRef}
         type="file"
@@ -59,42 +71,43 @@ export function ScoreToolbar({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="cursor-pointer rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 active:scale-[0.99]"
+            title="Abrir arquivo Guitar Pro ou MusicXML"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-cyan-600 bg-white px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-50/50 active:scale-[0.99]"
           >
-            Abrir partitura
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>Abrir partitura</span>
           </button>
 
           <button
             type="button"
             onClick={onLoadSample}
-            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:border-sky-500/50 hover:bg-slate-700"
+            title="Carregar groove de exemplo"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-1 text-xs font-medium text-cyan-700 transition hover:text-cyan-900"
           >
-            Carregar exemplo
+            <Music2 className="h-3.5 w-3.5" />
+            <span>Exemplo</span>
           </button>
 
           {fileName ? (
-            <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 font-mono text-xs text-slate-300">
-              {fileName}
-            </span>
+            <span className="truncate font-mono text-xs text-neutral-500">{fileName}</span>
           ) : null}
         </div>
 
         {hasScore ? (
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-4">
             {tracks.length > 0 ? (
               <div className="flex items-center gap-1.5">
-                <label htmlFor="score-track-select" className="text-xs text-slate-400">
-                  Faixa:
-                </label>
+                <ListMusic className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />
                 <select
                   id="score-track-select"
+                  aria-label="Selecionar faixa"
                   value={selectedTrackIndex}
                   onChange={(event) => onSelectTrack(Number(event.target.value))}
-                  className="max-w-52 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-sky-500"
+                  className="max-w-44 border-b border-neutral-200 bg-white py-1 text-xs text-neutral-800 outline-none focus:border-cyan-600"
                 >
                   {tracks.map((track) => (
                     <option key={track.index} value={track.index}>
@@ -105,88 +118,116 @@ export function ScoreToolbar({
               </div>
             ) : null}
 
-            <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+            <div
+              className="flex items-center gap-1"
+              role="tablist"
+              aria-label="Layout da partitura"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={layoutMode === 'page'}
+                aria-label="Layout em página"
+                title="Layout em página"
                 onClick={() => onChangeLayoutMode('page')}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                className={`cursor-pointer border-b-2 px-2 py-1.5 transition ${
                   layoutMode === 'page'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-600 text-cyan-700'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-700'
                 }`}
               >
-                Página
+                <FileText className="h-4 w-4" />
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={layoutMode === 'horizontal'}
+                aria-label="Layout horizontal"
+                title="Layout horizontal"
                 onClick={() => onChangeLayoutMode('horizontal')}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                className={`cursor-pointer border-b-2 px-2 py-1.5 transition ${
                   layoutMode === 'horizontal'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-600 text-cyan-700'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-700'
                 }`}
               >
-                Horizontal
+                <Columns3 className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-xs">
+            <div className="flex items-center gap-1 text-xs">
               <button
                 type="button"
                 aria-label="Diminuir zoom"
+                title="Diminuir zoom"
                 onClick={() => onChangeZoomScale(zoomScale - 0.1)}
-                className="cursor-pointer rounded px-1.5 font-mono text-slate-300 hover:bg-slate-800"
+                className="cursor-pointer p-1 text-cyan-700 transition hover:text-cyan-900"
               >
-                -
+                <ZoomOut className="h-3.5 w-3.5" />
               </button>
-              <span className="w-11 text-center font-mono text-slate-200">
+              <span className="w-10 text-center font-mono text-neutral-700">
                 {Math.round(zoomScale * 100)}%
               </span>
               <button
                 type="button"
                 aria-label="Aumentar zoom"
+                title="Aumentar zoom"
                 onClick={() => onChangeZoomScale(zoomScale + 0.1)}
-                className="cursor-pointer rounded px-1.5 font-mono text-slate-300 hover:bg-slate-800"
+                className="cursor-pointer p-1 text-cyan-700 transition hover:text-cyan-900"
               >
-                +
+                <ZoomIn className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+            <div className="flex items-center gap-1" role="tablist" aria-label="Modo de mapeamento">
               <button
                 type="button"
+                role="tab"
+                aria-selected={mappingMode === 'grouped'}
+                aria-label="Mapeamento agrupado"
+                title="Mapeamento agrupado"
                 onClick={() => onChangeMappingMode('grouped')}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                className={`cursor-pointer border-b-2 px-2 py-1.5 transition ${
                   mappingMode === 'grouped'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-600 text-cyan-700'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-700'
                 }`}
               >
-                Agrupado
+                <Layers className="h-4 w-4" />
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={mappingMode === 'strict'}
+                aria-label="Mapeamento estrito"
+                title="Mapeamento estrito"
                 onClick={() => onChangeMappingMode('strict')}
-                className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition ${
+                className={`cursor-pointer border-b-2 px-2 py-1.5 transition ${
                   mappingMode === 'strict'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-600 text-cyan-700'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-700'
                 }`}
               >
-                Estrito
+                <Crosshair className="h-4 w-4" />
               </button>
             </div>
 
             <button
               type="button"
               onClick={onToggleInspector}
-              className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              title={
+                isInspectorOpen ? 'Ocultar inspetor da timeline' : 'Abrir inspetor da timeline'
+              }
+              aria-label={
+                isInspectorOpen ? 'Ocultar inspetor da timeline' : 'Abrir inspetor da timeline'
+              }
+              className={`cursor-pointer border-b-2 px-2 py-1.5 transition ${
                 isInspectorOpen
-                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-cyan-700 hover:text-cyan-900'
               }`}
             >
-              {isInspectorOpen ? 'Ocultar Timeline' : 'Inspetor da Timeline'}
+              <TableProperties className="h-4 w-4" />
             </button>
           </div>
         ) : null}

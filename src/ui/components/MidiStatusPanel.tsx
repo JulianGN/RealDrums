@@ -1,11 +1,13 @@
 import { type PadMapping } from '../../domain/drum/padMapping.ts';
 import type { MidiStateSnapshot } from '../../infrastructure/midi/drumInputPort.ts';
+import type { MidiPlatformSupport } from '../../infrastructure/midi/platformSupport.ts';
 
 interface MidiStatusPanelProps {
   readonly padMapping: PadMapping;
   readonly midiState: MidiStateSnapshot;
   readonly selectedDeviceId: string;
   readonly retriggerWindowMs: number;
+  readonly platformSupport?: MidiPlatformSupport;
   readonly onSelectDevice: (deviceId: string) => void;
   readonly onChangeRetriggerWindowMs: (windowMs: number) => void;
 }
@@ -15,6 +17,7 @@ export function MidiStatusPanel({
   midiState,
   selectedDeviceId,
   retriggerWindowMs,
+  platformSupport,
   onSelectDevice,
   onChangeRetriggerWindowMs,
 }: MidiStatusPanelProps) {
@@ -28,27 +31,40 @@ export function MidiStatusPanel({
         : `Aberto (${cc4})`;
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-white">Diagnóstico MIDI e Calibração Base</h2>
-          <p className="text-xs text-slate-400">
-            Hot-plug automático de entradas USB MIDI, leitura de CC4 e filtro anti-retrigger.
-          </p>
-        </div>
+    <section className="bg-white">
+      <div className="mb-3">
+        <h2 className="text-sm font-semibold text-neutral-900">
+          Diagnóstico MIDI e Calibração Base
+        </h2>
+        <p className="text-xs text-neutral-500">
+          Hot-plug automático de entradas USB MIDI, leitura de CC4 e filtro anti-retrigger.
+        </p>
       </div>
 
+      {platformSupport ? (
+        <div
+          className={`mb-4 border-l-2 px-3 py-1.5 text-xs leading-relaxed ${
+            platformSupport.isWebMidiAvailable
+              ? 'border-cyan-600 text-neutral-800'
+              : 'border-amber-500 text-amber-950'
+          }`}
+        >
+          <div className="font-semibold">{platformSupport.headline}</div>
+          <p className="mt-0.5 text-neutral-600">{platformSupport.guidance}</p>
+        </div>
+      ) : null}
+
       {midiState.errorMessage ? (
-        <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+        <div className="mb-4 border-l-2 border-amber-500 px-3 py-1.5 text-xs leading-relaxed text-amber-900">
           {midiState.errorMessage}
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+      <div className="grid gap-5 border-b border-neutral-100 pb-4 sm:grid-cols-3">
+        <div>
           <label
             htmlFor="midi-device-select"
-            className="mb-1.5 block text-xs font-medium text-slate-400"
+            className="mb-1.5 block text-xs font-medium text-neutral-500"
           >
             Dispositivo de entrada
           </label>
@@ -56,49 +72,46 @@ export function MidiStatusPanel({
             id="midi-device-select"
             value={selectedDeviceId}
             onChange={(event) => onSelectDevice(event.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+            className="w-full border-b border-neutral-200 bg-white py-1.5 text-sm text-neutral-900 outline-none focus:border-cyan-600"
           >
-            <option value="all">Todos os dispositivos ({connectedDevices.length})</option>
+            <option value="all">Todos ({connectedDevices.length})</option>
             {midiState.devices.map((device) => (
               <option key={device.id} value={device.id}>
                 {device.name} ({device.state === 'connected' ? 'Conectado' : 'Desconectado'})
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-[11px] text-slate-500">
+          <p className="mt-1.5 text-[11px] text-neutral-400">
             {connectedDevices.length === 0
-              ? 'Nenhuma bateria MIDI detectada. Use o simulador ao lado.'
-              : `${connectedDevices.length} entrada(s) pronta(s) para receber Note On.`}
+              ? 'Nenhuma bateria MIDI detectada.'
+              : `${connectedDevices.length} entrada(s) pronta(s).`}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-          <span className="mb-1.5 block text-xs font-medium text-slate-400">
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-neutral-500">
             Pedal de Chimbal (CC4)
           </span>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-slate-100">{hiHatLabel}</span>
-            <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+            <span className="text-sm font-semibold text-neutral-900">{hiHatLabel}</span>
+            <span className="font-mono text-xs text-neutral-500">
               Limiar {padMapping.hiHatCcThreshold}
             </span>
           </div>
-          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
             <div
-              className="h-full rounded-full bg-sky-400 transition-all duration-100"
+              className="h-full rounded-full bg-cyan-600 transition-all duration-100"
               style={{ width: `${cc4 === null ? 0 : Math.round((cc4 / 127) * 100)}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            Notas da zona de chimbal alternam aberto/fechado conforme o CC4.
-          </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+        <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="retrigger-slider" className="text-xs font-medium text-slate-400">
-              Filtro anti-retrigger
+            <label htmlFor="retrigger-slider" className="text-xs font-medium text-neutral-500">
+              Anti-retrigger
             </label>
-            <span className="font-mono text-xs font-semibold text-sky-300">
+            <span className="font-mono text-xs font-semibold text-cyan-700">
               {retriggerWindowMs} ms
             </span>
           </div>
@@ -110,28 +123,25 @@ export function MidiStatusPanel({
             step={1}
             value={retriggerWindowMs}
             onChange={(event) => onChangeRetriggerWindowMs(Number(event.target.value))}
-            className="mt-1.5 w-full accent-sky-400"
+            className="mt-1.5 w-full accent-cyan-600"
           />
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            Suprime vibrações duplas consecutivas na mesma peça dentro da janela.
+          <p className="mt-1 text-[11px] text-neutral-400">
+            Suprime vibrações duplas na mesma peça.
           </p>
         </div>
       </div>
 
       {midiState.devices.length > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-4 text-xs">
           {midiState.devices.map((device) => (
-            <div
-              key={device.id}
-              className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs"
-            >
+            <div key={device.id} className="flex items-center gap-2">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  device.state === 'connected' ? 'bg-emerald-400' : 'bg-slate-500'
+                  device.state === 'connected' ? 'bg-cyan-600' : 'bg-neutral-300'
                 }`}
               />
-              <span className="font-medium text-slate-200">{device.name}</span>
-              <span className="text-slate-500">({device.manufacturer})</span>
+              <span className="font-medium text-neutral-900">{device.name}</span>
+              <span className="text-neutral-400">({device.manufacturer})</span>
             </div>
           ))}
         </div>
