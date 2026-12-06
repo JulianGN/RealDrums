@@ -1,6 +1,10 @@
 import type { MidiConnectionStatus } from '../../infrastructure/midi/drumInputPort.ts';
 
+export type AppTab = 'score' | 'midi';
+
 interface HeaderBarProps {
+  readonly activeTab: AppTab;
+  readonly onSelectTab: (tab: AppTab) => void;
   readonly status: MidiConnectionStatus;
   readonly connectedDeviceCount: number;
   readonly onReconnect: () => void;
@@ -36,7 +40,13 @@ const STATUS_BADGE: Record<
   },
 };
 
-export function HeaderBar({ status, connectedDeviceCount, onReconnect }: HeaderBarProps) {
+export function HeaderBar({
+  activeTab,
+  onSelectTab,
+  status,
+  connectedDeviceCount,
+  onReconnect,
+}: HeaderBarProps) {
   const badge = STATUS_BADGE[status];
 
   return (
@@ -46,7 +56,7 @@ export function HeaderBar({ status, connectedDeviceCount, onReconnect }: HeaderB
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">RealDrums</h1>
             <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300">
-              Etapa 1: Entrada MIDI e Simulador
+              Etapa 2: Partitura Real
             </span>
           </div>
           <p className="text-sm text-slate-400">
@@ -55,6 +65,34 @@ export function HeaderBar({ status, connectedDeviceCount, onReconnect }: HeaderB
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <nav
+            aria-label="Navegação principal"
+            className="flex rounded-xl border border-slate-800 bg-slate-950/80 p-1"
+          >
+            <button
+              type="button"
+              onClick={() => onSelectTab('score')}
+              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'score'
+                  ? 'bg-sky-500/20 text-sky-200'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Partitura
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTab('midi')}
+              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'midi'
+                  ? 'bg-sky-500/20 text-sky-200'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Diagnóstico MIDI
+            </button>
+          </nav>
+
           <span
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${badge.classes}`}
           >
