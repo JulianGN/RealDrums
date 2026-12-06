@@ -19,7 +19,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 /** Emite golpes simulados via teclado ou pads de UI usando o mesmo fluxo do MidiService. */
 export class MockHitEmitter {
-  private readonly padMapping: PadMapping;
+  private padMapping: PadMapping;
   private readonly retriggerFilter: RetriggerFilter;
   private readonly listeners = new Set<DrumInputListener>();
   private readonly pieceByKeyCode = new Map<string, DrumPiece>();
@@ -50,6 +50,11 @@ export class MockHitEmitter {
   /** Habilita ou desabilita a captura de atalhos de teclado. */
   setKeyboardEnabled(enabled: boolean): void {
     this.keyboardEnabled = enabled;
+  }
+
+  /** Atualiza dinamicamente o mapeamento usado para obter a nota MIDI simulada. */
+  setPadMapping(padMapping: PadMapping): void {
+    this.padMapping = padMapping;
   }
 
   /** Define a velocity padrão (1..127) usada nos disparos pelo teclado. */

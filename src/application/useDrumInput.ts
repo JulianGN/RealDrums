@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DrumHit, DrumHitSource } from '../domain/drum/drumHit.ts';
 import { DRUM_PIECES, type DrumPiece } from '../domain/drum/drumPiece.ts';
-import { DEFAULT_GM_PAD_MAP } from '../domain/drum/padMapping.ts';
+import { DEFAULT_GM_PAD_MAP, type PadMapping } from '../domain/drum/padMapping.ts';
 import { RetriggerFilter } from '../domain/drum/retriggerFilter.ts';
-import type { DrumInputEvent, MidiStateSnapshot } from '../infrastructure/midi/drumInputPort.ts';
+import type {
+  DrumInputEvent,
+  MidiStateSnapshot,
+  RawMidiNoteOnEvent,
+} from '../infrastructure/midi/drumInputPort.ts';
 import { MidiService } from '../infrastructure/midi/midiService.ts';
 import { MockHitEmitter } from '../infrastructure/midi/mockHitEmitter.ts';
 
@@ -22,6 +26,12 @@ export interface DrumInputStats {
   readonly totalHits: number;
   readonly filteredCount: number;
   readonly unmappedCount: number;
+}
+
+export interface UseDrumInputOptions {
+  readonly padMapping?: PadMapping;
+  readonly retriggerWindowMs?: number;
+  readonly onChangeRetriggerWindowMs?: (windowMs: number) => void;
 }
 
 export interface UseDrumInputResult {
@@ -44,10 +54,15 @@ export interface UseDrumInputResult {
   ) => void;
   readonly clearFeed: () => void;
   readonly subscribeToHits: (listener: (hit: DrumHit) => void) => () => void;
+  readonly subscribeToRawMidiNoteOn: (listener: (event: RawMidiNoteOnEvent) => void) => () => void;
 }
 
 /** Coordena entrada Web MIDI e simulador em uma interface reativa única para a UI. */
-export function useDrumInput(): UseDrumInputResult {
+export function useDrumInput(options?: UseDrumInputOptions): UseDrumInputResult {
+  const padMapping = options?.padMapping ?? DEFAULT_GM_PAD_MAP;
+  const externalRetriggerMs = options?.retriggerWindowMs;
+  const onChangeRetriggerWindowMs = options?.onChangeRetriggerWindowMs;
+
   const [midiState, setMidiState] = useState<MidiStateSnapshot>({
     status: 'idle',
     devices: [],
@@ -55,7 +70,9 @@ export function useDrumInput(): UseDrumInputResult {
     errorMessage: null,
   });
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('all');
-  const [retriggerWindowMs, setRetriggerWindowMs] = useState<number>(DEFAULT_RETRIGGER_WINDOW_MS);
+  const [internalRetriggerWindowMs, setInternalRetriggerWindowMs] = useState<number>(
+    externalRetriggerMs ?? DEFAULT_RETRIGGER_WINDOW_MS,
+  );
   const [keyboardEnabled, setKeyboardEnabledState] = useState<boolean>(true);
   const [simulatedVelocity, setSimulatedVelocityState] = useState<number>(
     DEFAULT_SIMULATED_VELOCITY,
@@ -68,13 +85,18 @@ export function useDrumInput(): UseDrumInputResult {
     unmappedCount: 0,
   });
 
+  const effectiveRetriggerWindowMs = externalRetriggerMs ?? internalRetriggerWindowMs;
+
   const midiServiceRef = useRef<MidiService | null>(null);
   const mockEmitterRef = useRef<MockHitEmitter | null>(null);
   const retriggerFilterRef = useRef<RetriggerFilter | null>(null);
+  const initialPadMappingRef = useRef<PadMapping>(padMapping);
+  const initialRetriggerMsRef = useRef<number>(effectiveRetriggerWindowMs);
   const lastAcceptedTimestampRef = useRef<number | null>(null);
   const feedSeqRef = useRef<number>(0);
   const flashTimersRef = useRef<Map<DrumPiece, number>>(new Map());
   const hitSubscribersRef = useRef<Set<(hit: DrumHit) => void>>(new Set());
+  const rawMidiSubscribersRef = useRef<Set<(event: RawMidiNoteOnEvent) => void>>(new Set());
 
   const flashPiece = useCallback((piece: DrumPiece) => {
     const existingTimer = flashTimersRef.current.get(piece);
@@ -140,9 +162,9 @@ export function useDrumInput(): UseDrumInputResult {
   );
 
   useEffect(() => {
-    const filter = new RetriggerFilter(DEFAULT_RETRIGGER_WINDOW_MS);
-    const midiService = new MidiService(DEFAULT_GM_PAD_MAP, filter);
-    const mockEmitter = new MockHitEmitter(DEFAULT_GM_PAD_MAP, filter);
+    const filter = new RetriggerFilter(initialRetriggerMsRef.current);
+    const midiService = new MidiService(initialPadMappingRef.current, filter);
+    const mockEmitter = new MockHitEmitter(initialPadMappingRef.current, filter);
 
     retriggerFilterRef.current = filter;
     midiServiceRef.current = midiService;
@@ -150,6 +172,11 @@ export function useDrumInput(): UseDrumInputResult {
 
     const unsubState = midiService.onStateChange((nextState) => {
       setMidiState(nextState);
+    });
+    const unsubRawNoteOn = midiService.onRawNoteOn((rawEvent) => {
+      for (const subscriber of rawMidiSubscribersRef.current) {
+        subscriber(rawEvent);
+      }
     });
     const unsubMidiEvents = midiService.onEvent(handleDrumInputEvent);
     const unsubMockEvents = mockEmitter.onEvent(handleDrumInputEvent);
@@ -163,6 +190,7 @@ export function useDrumInput(): UseDrumInputResult {
       detachKeyboard();
       unsubMockEvents();
       unsubMidiEvents();
+      unsubRawNoteOn();
       unsubState();
       midiService.dispose();
 
@@ -172,6 +200,15 @@ export function useDrumInput(): UseDrumInputResult {
       flashTimers.clear();
     };
   }, [handleDrumInputEvent]);
+
+  useEffect(() => {
+    midiServiceRef.current?.setPadMapping(padMapping);
+    mockEmitterRef.current?.setPadMapping(padMapping);
+  }, [padMapping]);
+
+  useEffect(() => {
+    retriggerFilterRef.current?.setWindowMs(effectiveRetriggerWindowMs);
+  }, [effectiveRetriggerWindowMs]);
 
   const connectMidi = useCallback(async () => {
     if (!midiServiceRef.current) {
@@ -185,11 +222,18 @@ export function useDrumInput(): UseDrumInputResult {
     midiServiceRef.current?.setSelectedDeviceId(deviceId);
   }, []);
 
-  const updateRetriggerWindowMs = useCallback((windowMs: number) => {
-    const normalized = Math.min(80, Math.max(0, Math.round(windowMs)));
-    setRetriggerWindowMs(normalized);
-    retriggerFilterRef.current?.setWindowMs(normalized);
-  }, []);
+  const updateRetriggerWindowMs = useCallback(
+    (windowMs: number) => {
+      const normalized = Math.min(80, Math.max(0, Math.round(windowMs)));
+      retriggerFilterRef.current?.setWindowMs(normalized);
+      if (onChangeRetriggerWindowMs) {
+        onChangeRetriggerWindowMs(normalized);
+      } else {
+        setInternalRetriggerWindowMs(normalized);
+      }
+    },
+    [onChangeRetriggerWindowMs],
+  );
 
   const setKeyboardEnabled = useCallback((enabled: boolean) => {
     setKeyboardEnabledState(enabled);
@@ -226,10 +270,17 @@ export function useDrumInput(): UseDrumInputResult {
     };
   }, []);
 
+  const subscribeToRawMidiNoteOn = useCallback((listener: (event: RawMidiNoteOnEvent) => void) => {
+    rawMidiSubscribersRef.current.add(listener);
+    return () => {
+      rawMidiSubscribersRef.current.delete(listener);
+    };
+  }, []);
+
   return {
     midiState,
     selectedDeviceId,
-    retriggerWindowMs,
+    retriggerWindowMs: effectiveRetriggerWindowMs,
     keyboardEnabled,
     simulatedVelocity,
     feedItems,
@@ -243,5 +294,6 @@ export function useDrumInput(): UseDrumInputResult {
     triggerSimulatedHit,
     clearFeed,
     subscribeToHits,
+    subscribeToRawMidiNoteOn,
   };
 }

@@ -3,9 +3,10 @@ import {
   type DrumPiece,
   type DrumPieceCategory,
 } from '../../domain/drum/drumPiece.ts';
-import { DEFAULT_GM_PAD_MAP } from '../../domain/drum/padMapping.ts';
+import { type PadMapping } from '../../domain/drum/padMapping.ts';
 
 interface DrumSimulatorGridProps {
+  readonly padMapping: PadMapping;
   readonly activePieces: Partial<Record<DrumPiece, number>>;
   readonly keyboardEnabled: boolean;
   readonly simulatedVelocity: number;
@@ -27,6 +28,7 @@ const CATEGORY_BORDER: Record<DrumPieceCategory, string> = {
 };
 
 export function DrumSimulatorGrid({
+  padMapping,
   activePieces,
   keyboardEnabled,
   simulatedVelocity,
@@ -78,7 +80,7 @@ export function DrumSimulatorGrid({
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {DRUM_PIECE_CATALOG.map((item) => {
           const isActive = activePieces[item.piece] !== undefined;
-          const primaryNote = DEFAULT_GM_PAD_MAP.getPrimaryMidiNote(item.piece);
+          const primaryNote = padMapping.getPrimaryMidiNote(item.piece);
 
           return (
             <button

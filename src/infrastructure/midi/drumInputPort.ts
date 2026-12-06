@@ -43,3 +43,12 @@ export interface MidiStateSnapshot {
   readonly hiHatPedalCc4: number | null;
   readonly errorMessage: string | null;
 }
+
+export interface RawMidiNoteOnEvent {
+  readonly midiNote: number;
+  readonly channel: number;
+  readonly velocity: number;
+  readonly timestampMs: number;
+  readonly deviceId: string;
+  readonly deviceName: string;
+}

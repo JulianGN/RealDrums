@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DrumHit } from '../domain/drum/drumHit.ts';
 import type { ExpectedDrumNote, ScoreTimeline } from '../domain/score/scoreTimeline.ts';
+import type { UserSettings } from '../domain/settings/userSettings.ts';
 import {
   DEFAULT_REWIND_POLICY_CONFIG,
   RewindPolicy,
@@ -93,6 +94,10 @@ interface UsePracticeSessionParams {
   readonly timeline: ScoreTimeline | null;
   readonly visualLayout: ScoreVisualLayout | null;
   readonly subscribeToHits: (listener: (hit: DrumHit) => void) => () => void;
+  readonly persistedSettings?: UserSettings;
+  readonly onPersistSettings?: (
+    updater: Partial<UserSettings> | ((prev: UserSettings) => UserSettings),
+  ) => void;
 }
 
 export interface UsePracticeSessionResult {
@@ -135,19 +140,42 @@ export function usePracticeSession({
   timeline,
   visualLayout,
   subscribeToHits,
+  persistedSettings,
+  onPersistSettings,
 }: UsePracticeSessionParams): UsePracticeSessionResult {
   const [playbackState, setPlaybackState] = useState<PracticePlaybackState>('stopped');
-  const [countInBars, setCountInBarsState] = useState<number>(DEFAULT_COUNT_IN_BARS);
+  const [internalCountInBars, setInternalCountInBars] = useState<number>(
+    persistedSettings?.countInBars ?? DEFAULT_COUNT_IN_BARS,
+  );
   const [countInProgress, setCountInProgress] = useState<CountInProgress | null>(null);
   const [playbackRate, setPlaybackRateState] = useState<number>(1.0);
-  const [offsetMs, setOffsetMsState] = useState<number>(0);
-  const [metronomeMuted, setMetronomeMutedState] = useState<boolean>(false);
-  const [metronomeVolume, setMetronomeVolumeState] = useState<number>(0.7);
-  const [perfectWindowMs, setPerfectWindowMs] = useState<number>(DEFAULT_PERFECT_WINDOW_MS);
-  const [toleranceWindowMs, setToleranceWindowMs] = useState<number>(DEFAULT_TOLERANCE_WINDOW_MS);
-  const [rewindConfig, setRewindConfig] = useState<RewindPolicyConfig>(
-    DEFAULT_REWIND_POLICY_CONFIG,
+  const [internalOffsetMs, setInternalOffsetMs] = useState<number>(
+    persistedSettings?.offsetMs ?? 0,
   );
+  const [internalMetronomeMuted, setInternalMetronomeMuted] = useState<boolean>(
+    persistedSettings?.metronomeMuted ?? false,
+  );
+  const [internalMetronomeVolume, setInternalMetronomeVolume] = useState<number>(
+    persistedSettings?.metronomeVolume ?? 0.7,
+  );
+  const [internalPerfectWindowMs, setInternalPerfectWindowMs] = useState<number>(
+    persistedSettings?.perfectWindowMs ?? DEFAULT_PERFECT_WINDOW_MS,
+  );
+  const [internalToleranceWindowMs, setInternalToleranceWindowMs] = useState<number>(
+    persistedSettings?.toleranceWindowMs ?? DEFAULT_TOLERANCE_WINDOW_MS,
+  );
+  const [internalRewindConfig, setInternalRewindConfig] = useState<RewindPolicyConfig>(
+    persistedSettings?.rewind ?? DEFAULT_REWIND_POLICY_CONFIG,
+  );
+
+  const countInBars = persistedSettings?.countInBars ?? internalCountInBars;
+  const offsetMs = persistedSettings?.offsetMs ?? internalOffsetMs;
+  const metronomeMuted = persistedSettings?.metronomeMuted ?? internalMetronomeMuted;
+  const metronomeVolume = persistedSettings?.metronomeVolume ?? internalMetronomeVolume;
+  const perfectWindowMs = persistedSettings?.perfectWindowMs ?? internalPerfectWindowMs;
+  const toleranceWindowMs = persistedSettings?.toleranceWindowMs ?? internalToleranceWindowMs;
+  const rewindConfig = persistedSettings?.rewind ?? internalRewindConfig;
+
   const [rewindBanner, setRewindBanner] = useState<RewindBannerState | null>(null);
   const [currentMeasureIndex, setCurrentMeasureIndex] = useState<number>(0);
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
@@ -160,20 +188,20 @@ export function usePracticeSession({
   const masterClockRef = useRef<MasterClock | null>(null);
   const metronomeRef = useRef<MetronomeEngine | null>(null);
   const evaluatorRef = useRef<TimingEvaluator | null>(null);
-  const rewindPolicyRef = useRef<RewindPolicy>(new RewindPolicy(DEFAULT_REWIND_POLICY_CONFIG));
+  const rewindPolicyRef = useRef<RewindPolicy>(new RewindPolicy(rewindConfig));
   const timelineRef = useRef<ScoreTimeline | null>(null);
   const noteByIdRef = useRef<Map<string, ExpectedDrumNote>>(new Map());
   const visualLayoutRef = useRef<ScoreVisualLayout | null>(null);
   const playbackStateRef = useRef<PracticePlaybackState>('stopped');
-  const countInBarsRef = useRef<number>(DEFAULT_COUNT_IN_BARS);
+  const countInBarsRef = useRef<number>(countInBars);
   const playbackRateRef = useRef<number>(1.0);
-  const offsetMsRef = useRef<number>(0);
-  const metronomeMutedRef = useRef<boolean>(false);
-  const metronomeVolumeRef = useRef<number>(0.7);
+  const offsetMsRef = useRef<number>(offsetMs);
+  const metronomeMutedRef = useRef<boolean>(metronomeMuted);
+  const metronomeVolumeRef = useRef<number>(metronomeVolume);
   const toleranceRef = useRef({
-    perfectWindowMs: DEFAULT_PERFECT_WINDOW_MS,
-    toleranceWindowMs: DEFAULT_TOLERANCE_WINDOW_MS,
-    captureWindowMs: DEFAULT_CAPTURE_WINDOW_MS,
+    perfectWindowMs,
+    toleranceWindowMs,
+    captureWindowMs: Math.max(DEFAULT_CAPTURE_WINDOW_MS, toleranceWindowMs + 40),
   });
 
   const cursorListenersRef = useRef<Set<CursorFrameListener>>(new Set());
@@ -184,6 +212,43 @@ export function usePracticeSession({
 
   timelineRef.current = timeline;
   visualLayoutRef.current = visualLayout;
+
+  useEffect(() => {
+    countInBarsRef.current = countInBars;
+  }, [countInBars]);
+
+  useEffect(() => {
+    offsetMsRef.current = offsetMs;
+    masterClockRef.current?.setOffsetMs(offsetMs);
+  }, [offsetMs]);
+
+  useEffect(() => {
+    metronomeMutedRef.current = metronomeMuted;
+    metronomeRef.current?.setMuted(metronomeMuted);
+  }, [metronomeMuted]);
+
+  useEffect(() => {
+    metronomeVolumeRef.current = metronomeVolume;
+    metronomeRef.current?.setVolume(metronomeVolume);
+  }, [metronomeVolume]);
+
+  useEffect(() => {
+    const nextConfig = {
+      perfectWindowMs,
+      toleranceWindowMs,
+      captureWindowMs: Math.max(DEFAULT_CAPTURE_WINDOW_MS, toleranceWindowMs + 40),
+    };
+    toleranceRef.current = nextConfig;
+    evaluatorRef.current?.setToleranceConfig(nextConfig);
+  }, [perfectWindowMs, toleranceWindowMs]);
+
+  useEffect(() => {
+    rewindPolicyRef.current.updateConfig(rewindConfig);
+    if (!rewindConfig.enabled) {
+      rewindPolicyRef.current.reset();
+      setRewindBanner(null);
+    }
+  }, [rewindConfig]);
 
   const emitCursorFrame = useCallback(
     (scoreTimeMs: number, countIn: CursorCountInFrame | null = null) => {
@@ -628,7 +693,11 @@ export function usePracticeSession({
         loopStartMeasureIndex: clampedStart,
         loopEndMeasureIndex: clampedEnd,
       });
-      setRewindConfig(updated);
+      if (onPersistSettings) {
+        onPersistSettings({ rewind: updated });
+      } else {
+        setInternalRewindConfig(updated);
+      }
     }
 
     const evaluator = new TimingEvaluator(timeline, toleranceRef.current);
@@ -638,7 +707,7 @@ export function usePracticeSession({
     setEvaluations(new Map(evaluator.getAllEvaluations()));
     setEvaluationVersion((prev) => prev + 1);
     emitCursorFrame(0);
-  }, [timeline, emitCursorFrame, stopRafLoop]);
+  }, [timeline, emitCursorFrame, stopRafLoop, onPersistSettings]);
 
   useEffect(() => {
     emitCursorFrame(masterClockRef.current?.getCurrentScoreTimeMs() ?? 0);
@@ -744,11 +813,18 @@ export function usePracticeSession({
     [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator],
   );
 
-  const setCountInBars = useCallback((bars: number) => {
-    const clamped = Math.min(4, Math.max(0, Math.round(bars)));
-    countInBarsRef.current = clamped;
-    setCountInBarsState(clamped);
-  }, []);
+  const setCountInBars = useCallback(
+    (bars: number) => {
+      const clamped = Math.min(4, Math.max(0, Math.round(bars)));
+      countInBarsRef.current = clamped;
+      if (onPersistSettings) {
+        onPersistSettings({ countInBars: clamped });
+      } else {
+        setInternalCountInBars(clamped);
+      }
+    },
+    [onPersistSettings],
+  );
 
   const setPlaybackRate = useCallback((rate: number) => {
     const clamped = Number(Math.min(1.5, Math.max(0.4, rate)).toFixed(2));
@@ -770,62 +846,101 @@ export function usePracticeSession({
     [setPlaybackRate],
   );
 
-  const setOffsetMs = useCallback((nextOffsetMs: number) => {
-    const clamped = Math.round(Math.min(250, Math.max(-250, nextOffsetMs)));
-    offsetMsRef.current = clamped;
-    setOffsetMsState(clamped);
-    masterClockRef.current?.setOffsetMs(clamped);
-  }, []);
+  const setOffsetMs = useCallback(
+    (nextOffsetMs: number) => {
+      const clamped = Math.round(Math.min(250, Math.max(-250, nextOffsetMs)));
+      offsetMsRef.current = clamped;
+      masterClockRef.current?.setOffsetMs(clamped);
+      if (onPersistSettings) {
+        onPersistSettings({ offsetMs: clamped });
+      } else {
+        setInternalOffsetMs(clamped);
+      }
+    },
+    [onPersistSettings],
+  );
 
-  const setMetronomeMuted = useCallback((muted: boolean) => {
-    metronomeMutedRef.current = muted;
-    setMetronomeMutedState(muted);
-    metronomeRef.current?.setMuted(muted);
-  }, []);
+  const setMetronomeMuted = useCallback(
+    (muted: boolean) => {
+      metronomeMutedRef.current = muted;
+      metronomeRef.current?.setMuted(muted);
+      if (onPersistSettings) {
+        onPersistSettings({ metronomeMuted: muted });
+      } else {
+        setInternalMetronomeMuted(muted);
+      }
+    },
+    [onPersistSettings],
+  );
 
-  const setMetronomeVolume = useCallback((volume: number) => {
-    const clamped = Math.min(1, Math.max(0, volume));
-    metronomeVolumeRef.current = clamped;
-    setMetronomeVolumeState(clamped);
-    metronomeRef.current?.setVolume(clamped);
-  }, []);
+  const setMetronomeVolume = useCallback(
+    (volume: number) => {
+      const clamped = Number(Math.min(1, Math.max(0, volume)).toFixed(2));
+      metronomeVolumeRef.current = clamped;
+      metronomeRef.current?.setVolume(clamped);
+      if (onPersistSettings) {
+        onPersistSettings({ metronomeVolume: clamped });
+      } else {
+        setInternalMetronomeVolume(clamped);
+      }
+    },
+    [onPersistSettings],
+  );
 
-  const setToleranceWindows = useCallback((perfectMs: number, toleranceMs: number) => {
-    const nextPerfect = Math.min(120, Math.max(10, Math.round(perfectMs)));
-    const nextTolerance = Math.min(
-      DEFAULT_CAPTURE_WINDOW_MS,
-      Math.max(nextPerfect, Math.round(toleranceMs)),
-    );
-    const nextConfig = {
-      perfectWindowMs: nextPerfect,
-      toleranceWindowMs: nextTolerance,
-      captureWindowMs: Math.max(DEFAULT_CAPTURE_WINDOW_MS, nextTolerance + 40),
-    };
+  const setToleranceWindows = useCallback(
+    (perfectMs: number, toleranceMs: number) => {
+      const nextPerfect = Math.min(120, Math.max(10, Math.round(perfectMs)));
+      const nextTolerance = Math.min(
+        DEFAULT_CAPTURE_WINDOW_MS,
+        Math.max(nextPerfect, Math.round(toleranceMs)),
+      );
+      const nextConfig = {
+        perfectWindowMs: nextPerfect,
+        toleranceWindowMs: nextTolerance,
+        captureWindowMs: Math.max(DEFAULT_CAPTURE_WINDOW_MS, nextTolerance + 40),
+      };
 
-    toleranceRef.current = nextConfig;
-    setPerfectWindowMs(nextPerfect);
-    setToleranceWindowMs(nextTolerance);
-    evaluatorRef.current?.setToleranceConfig(nextConfig);
-  }, []);
+      toleranceRef.current = nextConfig;
+      evaluatorRef.current?.setToleranceConfig(nextConfig);
+      if (onPersistSettings) {
+        onPersistSettings({
+          perfectWindowMs: nextPerfect,
+          toleranceWindowMs: nextTolerance,
+        });
+      } else {
+        setInternalPerfectWindowMs(nextPerfect);
+        setInternalToleranceWindowMs(nextTolerance);
+      }
+    },
+    [onPersistSettings],
+  );
 
-  const updateRewindConfig = useCallback((partial: Partial<RewindPolicyConfig>) => {
-    const current = rewindPolicyRef.current.getConfig();
-    const maxMeasureIndex = Math.max(0, (timelineRef.current?.measures.length ?? 1) - 1);
+  const updateRewindConfig = useCallback(
+    (partial: Partial<RewindPolicyConfig>) => {
+      const current = rewindPolicyRef.current.getConfig();
+      const maxMeasureIndex = Math.max(0, (timelineRef.current?.measures.length ?? 1) - 1);
 
-    const nextStart = Math.min(
-      maxMeasureIndex,
-      Math.max(0, partial.loopStartMeasureIndex ?? current.loopStartMeasureIndex),
-    );
-    const requestedEnd = partial.loopEndMeasureIndex ?? current.loopEndMeasureIndex;
-    const nextEnd = Math.min(maxMeasureIndex, Math.max(nextStart, requestedEnd));
+      const nextStart = Math.min(
+        maxMeasureIndex,
+        Math.max(0, partial.loopStartMeasureIndex ?? current.loopStartMeasureIndex),
+      );
+      const requestedEnd = partial.loopEndMeasureIndex ?? current.loopEndMeasureIndex;
+      const nextEnd = Math.min(maxMeasureIndex, Math.max(nextStart, requestedEnd));
 
-    const updated = rewindPolicyRef.current.updateConfig({
-      ...partial,
-      loopStartMeasureIndex: nextStart,
-      loopEndMeasureIndex: nextEnd,
-    });
-    setRewindConfig(updated);
-  }, []);
+      const updated = rewindPolicyRef.current.updateConfig({
+        ...partial,
+        loopStartMeasureIndex: nextStart,
+        loopEndMeasureIndex: nextEnd,
+      });
+
+      if (onPersistSettings) {
+        onPersistSettings({ rewind: updated });
+      } else {
+        setInternalRewindConfig(updated);
+      }
+    },
+    [onPersistSettings],
+  );
 
   const toggleRewindEnabled = useCallback(() => {
     const current = rewindPolicyRef.current.getConfig();
@@ -834,8 +949,12 @@ export function usePracticeSession({
       rewindPolicyRef.current.reset();
       setRewindBanner(null);
     }
-    setRewindConfig(updated);
-  }, []);
+    if (onPersistSettings) {
+      onPersistSettings({ rewind: updated });
+    } else {
+      setInternalRewindConfig(updated);
+    }
+  }, [onPersistSettings]);
 
   const dismissRewindBanner = useCallback(() => {
     setRewindBanner(null);

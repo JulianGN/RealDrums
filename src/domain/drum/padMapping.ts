@@ -102,6 +102,96 @@ export class PadMapping {
 
     return notes[0] ?? null;
   }
+
+  /** Retorna em ordem crescente as notas MIDI da zona controlada pelo pedal CC4. */
+  getHiHatZoneNotes(): readonly number[] {
+    return Array.from(this.hiHatZoneNoteSet).sort((a, b) => a - b);
+  }
+
+  /** Serializa a configuração atual do mapeamento para persistência ou exportação. */
+  toConfig(): PadMappingConfig {
+    const noteToPiece: Record<string, DrumPiece> = {};
+    const sortedNotes = Array.from(this.noteToPieceMap.keys()).sort((a, b) => a - b);
+    for (const note of sortedNotes) {
+      const piece = this.noteToPieceMap.get(note);
+      if (piece) {
+        noteToPiece[String(note)] = piece;
+      }
+    }
+
+    return {
+      name: this.name,
+      noteToPiece,
+      hiHatCcThreshold: this.hiHatCcThreshold,
+      hiHatZoneNotes: this.getHiHatZoneNotes() as number[],
+    };
+  }
+
+  /** Retorna uma nova instância com a nota MIDI vinculada à peça informada. */
+  withNoteAssigned(midiNote: number, piece: DrumPiece): PadMapping {
+    const validNote = MidiNoteSchema.parse(midiNote);
+    const validPiece = DrumPieceSchema.parse(piece);
+    const nextConfig = this.toConfig();
+
+    const nextNoteToPiece: Record<string, DrumPiece> = {
+      ...nextConfig.noteToPiece,
+      [String(validNote)]: validPiece,
+    };
+
+    const nextZoneSet = new Set(nextConfig.hiHatZoneNotes);
+    if (validPiece === 'hihat_closed' || validPiece === 'hihat_open') {
+      nextZoneSet.add(validNote);
+    } else {
+      nextZoneSet.delete(validNote);
+    }
+
+    return PadMapping.create({
+      name: nextConfig.name,
+      noteToPiece: nextNoteToPiece,
+      hiHatCcThreshold: nextConfig.hiHatCcThreshold,
+      hiHatZoneNotes: Array.from(nextZoneSet).sort((a, b) => a - b),
+    });
+  }
+
+  /** Retorna uma nova instância sem o vínculo da nota MIDI informada. */
+  withoutNote(midiNote: number): PadMapping {
+    const validNote = MidiNoteSchema.parse(midiNote);
+    const nextConfig = this.toConfig();
+    const nextNoteToPiece: Record<string, DrumPiece> = {};
+
+    for (const [key, mappedPiece] of Object.entries(nextConfig.noteToPiece)) {
+      if (Number(key) !== validNote) {
+        nextNoteToPiece[key] = mappedPiece;
+      }
+    }
+
+    return PadMapping.create({
+      name: nextConfig.name,
+      noteToPiece: nextNoteToPiece,
+      hiHatCcThreshold: nextConfig.hiHatCcThreshold,
+      hiHatZoneNotes: nextConfig.hiHatZoneNotes.filter((note) => note !== validNote),
+    });
+  }
+
+  /** Retorna uma nova instância com o limiar CC4 atualizado (0..127). */
+  withHiHatCcThreshold(threshold: number): PadMapping {
+    const validThreshold = MidiNoteSchema.parse(Math.round(threshold));
+    const current = this.toConfig();
+    return PadMapping.create({
+      ...current,
+      hiHatCcThreshold: validThreshold,
+    });
+  }
+
+  /** Retorna uma nova instância com o nome do perfil atualizado. */
+  withName(name: string): PadMapping {
+    const trimmed = name.trim();
+    const current = this.toConfig();
+    return PadMapping.create({
+      ...current,
+      name: trimmed,
+    });
+  }
 }
 
 /** Cria o mapa padrão General MIDI (GM) para kits de bateria eletrônica. */

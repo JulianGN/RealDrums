@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { useDrumInput } from './application/useDrumInput.ts';
 import { usePracticeSession } from './application/usePracticeSession.ts';
 import { useScoreSession } from './application/useScoreSession.ts';
+import { useUserSettings } from './application/useUserSettings.ts';
 import { DrumSimulatorGrid } from './ui/components/DrumSimulatorGrid.tsx';
 import { HeaderBar, type AppTab } from './ui/components/HeaderBar.tsx';
 import { HitFeedTable } from './ui/components/HitFeedTable.tsx';
 import { MidiStatusPanel } from './ui/components/MidiStatusPanel.tsx';
+import { PadMappingPanel } from './ui/components/PadMappingPanel.tsx';
 import { ScoreToolbar } from './ui/components/ScoreToolbar.tsx';
 import { ScoreViewport } from './ui/components/ScoreViewport.tsx';
 import { TimelineInspector } from './ui/components/TimelineInspector.tsx';
@@ -14,6 +16,8 @@ import { TransportBar } from './ui/components/TransportBar.tsx';
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('score');
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(false);
+
+  const userSettings = useUserSettings();
 
   const {
     midiState,
@@ -32,14 +36,32 @@ export function App() {
     triggerSimulatedHit,
     clearFeed,
     subscribeToHits,
-  } = useDrumInput();
+    subscribeToRawMidiNoteOn,
+  } = useDrumInput({
+    padMapping: userSettings.padMapping,
+    retriggerWindowMs: userSettings.settings.retriggerWindowMs,
+    onChangeRetriggerWindowMs: (windowMs) => {
+      userSettings.updateSettings({ retriggerWindowMs: windowMs });
+    },
+  });
 
-  const scoreSession = useScoreSession();
+  const scoreSession = useScoreSession({
+    layoutMode: userSettings.settings.scoreLayoutMode,
+    mappingMode: userSettings.settings.scoreMappingMode,
+    onChangeLayoutMode: (mode) => {
+      userSettings.updateSettings({ scoreLayoutMode: mode });
+    },
+    onChangeMappingMode: (mode) => {
+      userSettings.updateSettings({ scoreMappingMode: mode });
+    },
+  });
 
   const practiceSession = usePracticeSession({
     timeline: scoreSession.timeline,
     visualLayout: scoreSession.visualLayout,
     subscribeToHits,
+    persistedSettings: userSettings.settings,
+    onPersistSettings: userSettings.updateSettings,
   });
 
   const { playbackState, pause, play } = practiceSession;
@@ -110,6 +132,22 @@ export function App() {
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {userSettings.recoveredNotice ? (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-100">
+            <span>
+              Preferências salvas anteriormente estavam corrompidas e foram restauradas para o
+              padrão com segurança.
+            </span>
+            <button
+              type="button"
+              onClick={userSettings.dismissRecoveredNotice}
+              className="cursor-pointer rounded px-2 py-0.5 font-semibold hover:bg-white/10"
+            >
+              Fechar
+            </button>
+          </div>
+        ) : null}
+
         <div className={activeTab === 'score' ? 'flex flex-col gap-5' : 'hidden'}>
           <ScoreToolbar
             hasScore={scoreSession.status === 'ready'}
@@ -195,9 +233,25 @@ export function App() {
           ) : null}
         </div>
 
+        <div className={activeTab === 'pads' ? 'block' : 'hidden'}>
+          <PadMappingPanel
+            padMapping={userSettings.padMapping}
+            settings={userSettings.settings}
+            hiHatPedalCc4={midiState.hiHatPedalCc4}
+            subscribeToRawMidiNoteOn={subscribeToRawMidiNoteOn}
+            onUpdatePadMapping={userSettings.updatePadMapping}
+            onResetPadMapping={userSettings.resetPadMappingToGm}
+            onResetAllSettings={userSettings.resetAllSettings}
+            onUpdateSettings={userSettings.updateSettings}
+            onExportProfileJson={userSettings.exportProfileJson}
+            onImportProfileJson={userSettings.importProfileJson}
+          />
+        </div>
+
         <div className={activeTab === 'midi' ? 'grid gap-5 lg:grid-cols-12' : 'hidden'}>
           <div className="flex flex-col gap-5 lg:col-span-7">
             <MidiStatusPanel
+              padMapping={userSettings.padMapping}
               midiState={midiState}
               selectedDeviceId={selectedDeviceId}
               retriggerWindowMs={retriggerWindowMs}
@@ -206,6 +260,7 @@ export function App() {
             />
 
             <DrumSimulatorGrid
+              padMapping={userSettings.padMapping}
               activePieces={activePieces}
               keyboardEnabled={keyboardEnabled}
               simulatedVelocity={simulatedVelocity}

@@ -48,4 +48,27 @@ describe('PadMapping', () => {
       }),
     ).toThrow();
   });
+
+  it('atribui, remove notas, ajusta limiar CC4 e renomeia de forma imutável', () => {
+    const custom = DEFAULT_GM_PAD_MAP.withNoteAssigned(60, 'snare')
+      .withNoteAssigned(61, 'hihat_closed')
+      .withoutNote(35)
+      .withHiHatCcThreshold(80)
+      .withName('Roland TD-17');
+
+    expect(DEFAULT_GM_PAD_MAP.resolvePiece(60)).toBeNull();
+    expect(custom.resolvePiece(60)).toBe('snare');
+    expect(custom.resolvePiece(35)).toBeNull();
+    expect(custom.getHiHatZoneNotes()).toContain(61);
+    expect(custom.resolvePiece(61, 79)).toBe('hihat_open');
+    expect(custom.resolvePiece(61, 80)).toBe('hihat_closed');
+    expect(custom.name).toBe('Roland TD-17');
+
+    const reassigned = custom.withNoteAssigned(61, 'crash');
+    expect(reassigned.resolvePiece(61, 10)).toBe('crash');
+    expect(reassigned.getHiHatZoneNotes()).not.toContain(61);
+
+    const serialized = reassigned.toConfig();
+    expect(PadMapping.create(serialized).resolvePiece(60)).toBe('snare');
+  });
 });

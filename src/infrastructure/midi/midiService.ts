@@ -7,6 +7,7 @@ import type {
   DrumInputListener,
   MidiDeviceInfo,
   MidiStateSnapshot,
+  RawMidiNoteOnEvent,
 } from './drumInputPort.ts';
 import type {
   WebMidiAccess,
@@ -19,10 +20,11 @@ const HI_HAT_PEDAL_CC = 4;
 
 /** Gerencia acesso à Web MIDI API, hot-plug de dispositivos e emissão de golpes normalizados. */
 export class MidiService {
-  private readonly padMapping: PadMapping;
+  private padMapping: PadMapping;
   private readonly retriggerFilter: RetriggerFilter;
   private readonly eventListeners = new Set<DrumInputListener>();
   private readonly stateListeners = new Set<(state: MidiStateSnapshot) => void>();
+  private readonly rawNoteOnListeners = new Set<(event: RawMidiNoteOnEvent) => void>();
 
   private midiAccess: WebMidiAccess | null = null;
   private selectedDeviceId = 'all';
@@ -48,6 +50,19 @@ export class MidiService {
   /** Define o filtro por dispositivo específico ou `'all'` para escutar todas as entradas. */
   setSelectedDeviceId(deviceId: string): void {
     this.selectedDeviceId = deviceId;
+  }
+
+  /** Atualiza dinamicamente o mapa de pads usado para traduzir notas MIDI recebidas. */
+  setPadMapping(padMapping: PadMapping): void {
+    this.padMapping = padMapping;
+  }
+
+  /** Registra ouvinte para notas brutas `Note On` recebidas (usado no Modo Aprendizado). */
+  onRawNoteOn(listener: (event: RawMidiNoteOnEvent) => void): () => void {
+    this.rawNoteOnListeners.add(listener);
+    return () => {
+      this.rawNoteOnListeners.delete(listener);
+    };
   }
 
   /** Registra um ouvinte para eventos de golpe, retrigger filtrado e notas não mapeadas. */
@@ -115,6 +130,7 @@ export class MidiService {
     this.detachAccessHandlers();
     this.eventListeners.clear();
     this.stateListeners.clear();
+    this.rawNoteOnListeners.clear();
   }
 
   private detachAccessHandlers(): void {
@@ -197,6 +213,18 @@ export class MidiService {
       Number.isFinite(event.timeStamp) && event.timeStamp >= 0
         ? event.timeStamp
         : performance.now();
+
+    const rawNoteEvent: RawMidiNoteOnEvent = {
+      midiNote: parsed.note,
+      channel: parsed.channel,
+      velocity: parsed.velocity,
+      timestampMs,
+      deviceId: input.id,
+      deviceName,
+    };
+    for (const listener of this.rawNoteOnListeners) {
+      listener(rawNoteEvent);
+    }
 
     const piece = this.padMapping.resolvePiece(parsed.note, this.state.hiHatPedalCc4);
 

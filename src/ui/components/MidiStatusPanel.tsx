@@ -1,7 +1,8 @@
-import { DEFAULT_GM_PAD_MAP } from '../../domain/drum/padMapping.ts';
+import { type PadMapping } from '../../domain/drum/padMapping.ts';
 import type { MidiStateSnapshot } from '../../infrastructure/midi/drumInputPort.ts';
 
 interface MidiStatusPanelProps {
+  readonly padMapping: PadMapping;
   readonly midiState: MidiStateSnapshot;
   readonly selectedDeviceId: string;
   readonly retriggerWindowMs: number;
@@ -10,6 +11,7 @@ interface MidiStatusPanelProps {
 }
 
 export function MidiStatusPanel({
+  padMapping,
   midiState,
   selectedDeviceId,
   retriggerWindowMs,
@@ -21,7 +23,7 @@ export function MidiStatusPanel({
   const hiHatLabel =
     cc4 === null
       ? 'Aguardando CC4'
-      : cc4 >= DEFAULT_GM_PAD_MAP.hiHatCcThreshold
+      : cc4 >= padMapping.hiHatCcThreshold
         ? `Fechado (${cc4})`
         : `Aberto (${cc4})`;
 
@@ -77,7 +79,7 @@ export function MidiStatusPanel({
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-slate-100">{hiHatLabel}</span>
             <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
-              Limiar {DEFAULT_GM_PAD_MAP.hiHatCcThreshold}
+              Limiar {padMapping.hiHatCcThreshold}
             </span>
           </div>
           <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">

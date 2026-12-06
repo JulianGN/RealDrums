@@ -1,6 +1,6 @@
 import type { MidiConnectionStatus } from '../../infrastructure/midi/drumInputPort.ts';
 
-export type AppTab = 'score' | 'midi';
+export type AppTab = 'score' | 'pads' | 'midi';
 
 interface HeaderBarProps {
   readonly activeTab: AppTab;
@@ -56,7 +56,7 @@ export function HeaderBar({
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">RealDrums</h1>
             <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300">
-              Etapa 4: Retorno Automático
+              Etapa 5: Pads e Calibração
             </span>
           </div>
           <p className="text-sm text-slate-400">
@@ -79,6 +79,17 @@ export function HeaderBar({
               }`}
             >
               Partitura
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTab('pads')}
+              className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'pads'
+                  ? 'bg-sky-500/20 text-sky-200'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Pads e Calibração
             </button>
             <button
               type="button"
