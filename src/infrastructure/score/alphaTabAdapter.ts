@@ -23,6 +23,30 @@ function toAlphaTabLayoutMode(mode: ScoreLayoutMode): LayoutMode {
   return mode === 'horizontal' ? LayoutMode.Horizontal : LayoutMode.Page;
 }
 
+/**
+ * Garante cabeças de nota padrão em articulações de percussão importadas sem `<notehead>`
+ * explícito (comum em MusicXML), evitando notas renderizadas com largura zero.
+ */
+export function ensurePercussionNoteHeads(track: {
+  readonly percussionArticulations: ReadonlyArray<{
+    noteHeadDefault: model.MusicFontSymbol;
+    noteHeadHalf: model.MusicFontSymbol;
+    noteHeadWhole: model.MusicFontSymbol;
+  }>;
+}): void {
+  for (const articulation of track.percussionArticulations) {
+    if (articulation.noteHeadDefault < 0) {
+      articulation.noteHeadDefault = model.MusicFontSymbol.NoteheadBlack;
+    }
+    if (articulation.noteHeadHalf < 0) {
+      articulation.noteHeadHalf = model.MusicFontSymbol.NoteheadHalf;
+    }
+    if (articulation.noteHeadWhole < 0) {
+      articulation.noteHeadWhole = model.MusicFontSymbol.NoteheadWhole;
+    }
+  }
+}
+
 /** Encapsula o ciclo de vida, renderização e sintetizador alphaSynth do AlphaTabApi no DOM. */
 export class AlphaTabAdapter {
   private readonly api: AlphaTabApi;
@@ -64,6 +88,7 @@ export class AlphaTabAdapter {
     if (!track) {
       return;
     }
+    ensurePercussionNoteHeads(track);
     this.api.renderTracks([track]);
   }
 

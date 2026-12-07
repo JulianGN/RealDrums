@@ -120,8 +120,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -145,8 +146,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -170,8 +172,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -195,8 +198,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -222,8 +226,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -247,8 +252,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -272,8 +278,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -288,8 +295,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <!-- Tempo 4: Chimbal + Caixa e Chimbal Aberto no 4e -->
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
@@ -305,8 +313,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -332,8 +341,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -357,8 +367,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -382,8 +393,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -407,8 +419,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -434,8 +447,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I36"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -459,8 +473,9 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
@@ -475,30 +490,34 @@ export const SAMPLE_DRUM_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
         <duration>1</duration>
         <instrument id="P1-I38"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>E</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
         <instrument id="P1-I48"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <!-- Tempo 4: Virada Tom Médio + Surdo -->
       <note>
         <unpitched><display-step>D</display-step><display-octave>5</display-octave></unpitched>
         <duration>1</duration>
         <instrument id="P1-I45"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
       <note>
         <unpitched><display-step>A</display-step><display-octave>4</display-octave></unpitched>
         <duration>1</duration>
         <instrument id="P1-I41"/>
         <voice>1</voice>
-        <type>eighth</type>
-      </note>
+        <type></type>
+  <notehead>normal</notehead>
+</note>
     </measure>
   </part>
 </score-partwise>
