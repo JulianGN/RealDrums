@@ -118,9 +118,22 @@ export class MasterClock {
     return Math.max(0, this.anchorScoreMs + elapsedAudioSec * 1000 * this.playbackRate);
   }
 
-  /** Retorna a posição atual da partitura em milissegundos. */
+  /** Retorna a posição atual da partitura em milissegundos (relógio de renderização). */
   getCurrentScoreTimeMs(): number {
     return this.getScoreTimeMsAtAudioSec(this.audioContext.currentTime);
+  }
+
+  /**
+   * Retorna a posição da partitura que está saindo nos alto-falantes/fones neste instante,
+   * compensando a latência de saída de áudio via ClockBridge para alinhar cursor e metrônomo.
+   */
+  getAudibleScoreTimeMs(nowPerformanceMs = performance.now()): number {
+    if (this.state !== 'playing') {
+      return this.pausedScoreMs;
+    }
+
+    const audioSec = this.clockBridge.performanceMsToAudioSec(nowPerformanceMs);
+    return this.getScoreTimeMsAtAudioSec(audioSec);
   }
 
   /** Converte um timestamp MIDI (`performance.now()`) no tempo correspondente da partitura. */

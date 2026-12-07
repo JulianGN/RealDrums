@@ -133,14 +133,29 @@ export function App() {
   ).length;
 
   const loopRange =
-    practiceSession.rewindConfig.enabled &&
-    practiceSession.rewindConfig.mode === 'passage' &&
-    practiceSession.rewindConfig.passageStrategy === 'loop_ab'
+    practiceSession.playbackLoop.mode === 'measure' || practiceSession.playbackLoop.mode === 'range'
       ? {
-          startMeasureIndex: practiceSession.rewindConfig.loopStartMeasureIndex,
-          endMeasureIndex: practiceSession.rewindConfig.loopEndMeasureIndex,
+          startMeasureIndex: practiceSession.playbackLoop.startMeasureIndex,
+          endMeasureIndex: practiceSession.playbackLoop.endMeasureIndex,
         }
-      : null;
+      : practiceSession.rewindConfig.enabled &&
+          practiceSession.rewindConfig.mode === 'passage' &&
+          practiceSession.rewindConfig.passageStrategy === 'loop_ab'
+        ? {
+            startMeasureIndex: practiceSession.rewindConfig.loopStartMeasureIndex,
+            endMeasureIndex: practiceSession.rewindConfig.loopEndMeasureIndex,
+          }
+        : null;
+
+  const handleToggleQuickLoop = () => {
+    if (practiceSession.playbackLoop.mode === 'none') {
+      practiceSession.setLoopAll();
+    } else if (practiceSession.playbackLoop.mode === 'all') {
+      practiceSession.setLoopMeasure(practiceSession.currentMeasureIndex);
+    } else {
+      practiceSession.setLoopNone();
+    }
+  };
 
   const showPlatformBanner =
     !platformNoticeDismissed &&
@@ -290,6 +305,7 @@ export function App() {
               toleranceWindowMs={practiceSession.toleranceWindowMs}
               rewindConfig={practiceSession.rewindConfig}
               rewindBanner={practiceSession.rewindBanner}
+              playbackLoop={practiceSession.playbackLoop}
               summary={practiceSession.summary}
               compactMode={isReadingModeActive}
               onExitReadingMode={() => setReadingMode(false)}
@@ -314,6 +330,7 @@ export function App() {
               onToggleRewindEnabled={practiceSession.toggleRewindEnabled}
               onUpdateRewindConfig={practiceSession.updateRewindConfig}
               onDismissRewindBanner={practiceSession.dismissRewindBanner}
+              onToggleQuickLoop={handleToggleQuickLoop}
             />
           ) : null}
 
@@ -328,10 +345,15 @@ export function App() {
             evaluations={practiceSession.evaluations}
             evaluationVersion={practiceSession.evaluationVersion}
             loopRange={loopRange}
+            playbackLoopMode={practiceSession.playbackLoop.mode}
             countInProgress={practiceSession.countInProgress}
             isPlaying={practiceSession.playbackState === 'playing'}
             subscribeToCursorFrame={practiceSession.subscribeToCursorFrame}
             onClickMeasure={practiceSession.seekToMeasure}
+            onSetLoopMeasure={practiceSession.setLoopMeasure}
+            onSetLoopRange={practiceSession.setLoopRange}
+            onSetLoopAll={practiceSession.setLoopAll}
+            onClearLoop={practiceSession.setLoopNone}
             onDropFile={(file) => {
               void scoreSession.loadFile(file);
             }}

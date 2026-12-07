@@ -74,9 +74,13 @@ export class MetronomeEngine {
   }
 
   /** Alinha o ponteiro interno ao primeiro pulso a partir do tempo atual do MasterClock. */
-  resync(): void {
+  resync(resetScheduled = false): void {
+    if (resetScheduled) {
+      this.cancelScheduledClicks();
+    }
+
     const currentScoreMs = this.masterClock.getCurrentScoreTimeMs();
-    const toleranceMs = 5;
+    const toleranceMs = 15;
 
     let idx = 0;
     while (idx < this.beats.length) {
@@ -88,6 +92,10 @@ export class MetronomeEngine {
     }
 
     this.nextBeatIndex = idx;
+
+    if (this.intervalId !== null) {
+      this.scheduleAhead();
+    }
   }
 
   /** Inicia o loop de agendamento antecipado (lookahead scheduler). */

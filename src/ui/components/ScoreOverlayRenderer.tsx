@@ -9,6 +9,13 @@ export interface LoopMeasureRange {
   readonly endMeasureIndex: number;
 }
 
+export interface MeasureAnchorRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 interface ScoreOverlayRendererProps {
   readonly visualLayout: ScoreVisualLayout | null;
   readonly timeline: ScoreTimeline | null;
@@ -18,7 +25,7 @@ interface ScoreOverlayRendererProps {
   readonly countInProgress: CountInProgress | null;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
   readonly isPlaying: boolean;
-  readonly onClickMeasure: (measureIndex: number) => void;
+  readonly onClickMeasure: (measureIndex: number, anchor: MeasureAnchorRect) => void;
 }
 
 interface EvaluatedNoteMarker {
@@ -292,9 +299,17 @@ export function ScoreOverlayRenderer({
             strokeDasharray={isInLoop ? '4 3' : undefined}
             strokeWidth={isInLoop ? 1.2 : 0}
             className="pointer-events-auto cursor-pointer transition-colors hover:fill-cyan-500/5"
-            onClick={() => onClickMeasure(box.measureIndex)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onClickMeasure(box.measureIndex, {
+                x: box.x,
+                y: box.y,
+                w: box.w,
+                h: box.h,
+              });
+            }}
           >
-            <title>{`Ir para o compasso ${box.measureIndex + 1}`}</title>
+            <title>{`Opções do compasso ${box.measureIndex + 1}`}</title>
           </rect>
         );
       })}

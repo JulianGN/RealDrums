@@ -5,6 +5,8 @@ import {
   Minimize2,
   Pause,
   Play,
+  Repeat,
+  Repeat1,
   RotateCcw,
   Settings2,
   SlidersHorizontal,
@@ -21,6 +23,7 @@ import type {
 } from '../../application/backingTrackTypes.ts';
 import type {
   CountInProgress,
+  PlaybackLoopState,
   PracticePlaybackState,
   RewindBannerState,
 } from '../../application/usePracticeSession.ts';
@@ -57,6 +60,7 @@ interface TransportBarProps {
   readonly toleranceWindowMs: number;
   readonly rewindConfig: RewindPolicyConfig;
   readonly rewindBanner: RewindBannerState | null;
+  readonly playbackLoop: PlaybackLoopState;
   readonly summary: TimingSessionSummary;
   readonly compactMode?: boolean;
   readonly onExitReadingMode?: () => void;
@@ -79,6 +83,7 @@ interface TransportBarProps {
   readonly onToggleRewindEnabled: () => void;
   readonly onUpdateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
   readonly onDismissRewindBanner: () => void;
+  readonly onToggleQuickLoop: () => void;
 }
 
 function formatClockMs(ms: number): string {
@@ -144,6 +149,7 @@ export function TransportBar({
   toleranceWindowMs,
   rewindConfig,
   rewindBanner,
+  playbackLoop,
   summary,
   compactMode = false,
   onExitReadingMode,
@@ -166,6 +172,7 @@ export function TransportBar({
   onToggleRewindEnabled,
   onUpdateRewindConfig,
   onDismissRewindBanner,
+  onToggleQuickLoop,
 }: TransportBarProps) {
   const [showCalibration, setShowCalibration] = useState(false);
   const [showRewindSettings, setShowRewindSettings] = useState(false);
@@ -366,6 +373,43 @@ export function TransportBar({
                 <ListMusic className="h-3.5 w-3.5" />
               </button>
             ) : null}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleQuickLoop}
+              title={
+                playbackLoop.mode === 'none'
+                  ? 'Ativar loop (clique: partitura toda / compasso atual)'
+                  : playbackLoop.mode === 'all'
+                    ? 'Loop na partitura toda (clique para repetir só o compasso atual)'
+                    : playbackLoop.mode === 'measure'
+                      ? `Loop no compasso ${playbackLoop.startMeasureIndex + 1} (clique para desligar)`
+                      : `Loop no trecho ${playbackLoop.startMeasureIndex + 1}-${playbackLoop.endMeasureIndex + 1} (clique para desligar)`
+              }
+              aria-label="Alternar loop de reprodução"
+              className={`inline-flex cursor-pointer items-center gap-1 border-b-2 px-1.5 py-1 font-medium transition ${
+                playbackLoop.mode !== 'none'
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-700'
+              }`}
+            >
+              {playbackLoop.mode === 'measure' ? (
+                <Repeat1 className="h-3.5 w-3.5" />
+              ) : (
+                <Repeat className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {playbackLoop.mode === 'none'
+                  ? 'Loop'
+                  : playbackLoop.mode === 'all'
+                    ? 'Tudo'
+                    : playbackLoop.mode === 'measure'
+                      ? `Comp. ${playbackLoop.startMeasureIndex + 1}`
+                      : `Comp. ${playbackLoop.startMeasureIndex + 1}-${playbackLoop.endMeasureIndex + 1}`}
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-1">
@@ -718,6 +762,21 @@ export function TransportBar({
               onChange={(event) => onChangeOffsetMs(Number(event.target.value))}
               className="w-full accent-cyan-600"
             />
+            {summary.averageDeltaMs !== null && summary.evaluatedCount >= 3 ? (
+              <div className="mt-1 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeOffsetMs(Math.round(offsetMs - (summary.averageDeltaMs ?? 0)))
+                  }
+                  title="Ajusta automaticamente o offset usando o desvio médio dos últimos golpes"
+                  className="cursor-pointer text-[11px] font-semibold text-cyan-700 hover:text-cyan-900"
+                >
+                  Compensar média ({summary.averageDeltaMs >= 0 ? '+' : ''}
+                  {summary.averageDeltaMs.toFixed(0)} ms)
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div>

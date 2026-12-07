@@ -1,6 +1,10 @@
-import { FolderOpen, Music2 } from 'lucide-react';
-import { useRef, useState, type RefObject } from 'react';
-import type { CountInProgress, CursorFrameListener } from '../../application/usePracticeSession.ts';
+import { ArrowRightToLine, Brackets, FolderOpen, Music2, Repeat, Repeat1, X } from 'lucide-react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type {
+  CountInProgress,
+  CursorFrameListener,
+  PlaybackLoopMode,
+} from '../../application/usePracticeSession.ts';
 import {
   SUPPORTED_SCORE_EXTENSIONS,
   type ScoreLoadStatus,
@@ -9,7 +13,11 @@ import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
 import type { NoteEvaluation } from '../../domain/timing/timingEvaluator.ts';
 import type { ScoreLayoutMode } from '../../infrastructure/score/alphaTabAdapter.ts';
 import type { ScoreVisualLayout } from '../../infrastructure/score/scoreVisualLayout.ts';
-import { ScoreOverlayRenderer, type LoopMeasureRange } from './ScoreOverlayRenderer.tsx';
+import {
+  ScoreOverlayRenderer,
+  type LoopMeasureRange,
+  type MeasureAnchorRect,
+} from './ScoreOverlayRenderer.tsx';
 
 interface ScoreViewportProps {
   readonly containerRef: RefObject<HTMLDivElement | null>;
@@ -22,12 +30,22 @@ interface ScoreViewportProps {
   readonly evaluations: ReadonlyMap<string, NoteEvaluation>;
   readonly evaluationVersion: number;
   readonly loopRange: LoopMeasureRange | null;
+  readonly playbackLoopMode: PlaybackLoopMode;
   readonly countInProgress: CountInProgress | null;
   readonly isPlaying: boolean;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
   readonly onClickMeasure: (measureIndex: number) => void;
+  readonly onSetLoopMeasure: (measureIndex: number) => void;
+  readonly onSetLoopRange: (startMeasureIndex: number, endMeasureIndex: number) => void;
+  readonly onSetLoopAll: () => void;
+  readonly onClearLoop: () => void;
   readonly onDropFile: (file: File) => void;
   readonly onLoadSample: () => void;
+}
+
+interface MeasurePopoverState {
+  readonly measureIndex: number;
+  readonly anchor: MeasureAnchorRect;
 }
 
 export function ScoreViewport({
@@ -41,15 +59,66 @@ export function ScoreViewport({
   evaluations,
   evaluationVersion,
   loopRange,
+  playbackLoopMode,
   countInProgress,
   isPlaying,
   subscribeToCursorFrame,
   onClickMeasure,
+  onSetLoopMeasure,
+  onSetLoopRange,
+  onSetLoopAll,
+  onClearLoop,
   onDropFile,
   onLoadSample,
 }: ScoreViewportProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [measurePopover, setMeasurePopover] = useState<MeasurePopoverState | null>(null);
+  const [rangeStartDraft, setRangeStartDraft] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (isPlaying) {
+      setMeasurePopover(null);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!measurePopover) {
+      return;
+    }
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (popoverRef.current && event.target instanceof Node) {
+        if (!popoverRef.current.contains(event.target)) {
+          setMeasurePopover(null);
+        }
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMeasurePopover(null);
+      }
+    };
+
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [measurePopover]);
+
+  const popoverLeft = measurePopover
+    ? Math.max(
+        8,
+        Math.min(measurePopover.anchor.x, Math.max(8, (visualLayout?.width ?? 600) - 224)),
+      )
+    : 0;
+  const popoverTop = measurePopover
+    ? Math.max(8, measurePopover.anchor.y + measurePopover.anchor.h + 4)
+    : 0;
 
   return (
     <section
@@ -147,8 +216,119 @@ export function ScoreViewport({
               countInProgress={countInProgress}
               subscribeToCursorFrame={subscribeToCursorFrame}
               isPlaying={isPlaying}
-              onClickMeasure={onClickMeasure}
+              onClickMeasure={(measureIndex, anchor) => {
+                setMeasurePopover({ measureIndex, anchor });
+              }}
             />
+
+            {measurePopover ? (
+              <div
+                ref={popoverRef}
+                role="dialog"
+                aria-label={`Opções do compasso ${measurePopover.measureIndex + 1}`}
+                style={{ left: popoverLeft, top: popoverTop }}
+                className="absolute z-20 w-54 rounded-md border border-neutral-200 bg-white p-1.5 text-xs shadow-lg"
+              >
+                <div className="flex items-center justify-between border-b border-neutral-100 px-2 py-1">
+                  <span className="font-semibold text-neutral-900">
+                    Compasso {measurePopover.measureIndex + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMeasurePopover(null)}
+                    aria-label="Fechar menu do compasso"
+                    className="cursor-pointer p-0.5 text-neutral-400 hover:text-neutral-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-1 flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClickMeasure(measurePopover.measureIndex);
+                      setMeasurePopover(null);
+                    }}
+                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-cyan-700 transition hover:bg-cyan-50/60"
+                  >
+                    <ArrowRightToLine className="h-3.5 w-3.5" />
+                    <span>Ir para este compasso</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetLoopMeasure(measurePopover.measureIndex);
+                      setRangeStartDraft(null);
+                      setMeasurePopover(null);
+                    }}
+                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-cyan-700 transition hover:bg-cyan-50/60"
+                  >
+                    <Repeat1 className="h-3.5 w-3.5" />
+                    <span>Loop neste compasso</span>
+                  </button>
+
+                  {rangeStartDraft === null || rangeStartDraft === measurePopover.measureIndex ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRangeStartDraft(measurePopover.measureIndex);
+                        setMeasurePopover(null);
+                      }}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-cyan-700 transition hover:bg-cyan-50/60"
+                    >
+                      <Brackets className="h-3.5 w-3.5" />
+                      <span>Marcar início do trecho (A)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetLoopRange(rangeStartDraft, measurePopover.measureIndex);
+                        setRangeStartDraft(null);
+                        setMeasurePopover(null);
+                      }}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left font-semibold text-cyan-700 transition hover:bg-cyan-50/60"
+                    >
+                      <Brackets className="h-3.5 w-3.5" />
+                      <span>
+                        Loop trecho ({Math.min(rangeStartDraft, measurePopover.measureIndex) + 1} a{' '}
+                        {Math.max(rangeStartDraft, measurePopover.measureIndex) + 1})
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetLoopAll();
+                      setRangeStartDraft(null);
+                      setMeasurePopover(null);
+                    }}
+                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left font-medium text-cyan-700 transition hover:bg-cyan-50/60"
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    <span>Loop na partitura toda</span>
+                  </button>
+
+                  {playbackLoopMode !== 'none' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearLoop();
+                        setRangeStartDraft(null);
+                        setMeasurePopover(null);
+                      }}
+                      className="mt-0.5 flex cursor-pointer items-center gap-2 border-t border-neutral-100 px-2 py-1.5 text-left font-medium text-rose-700 transition hover:bg-rose-50/60"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Desativar loop</span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -166,10 +346,15 @@ export function ScoreViewport({
               <span className="h-2 w-2 rounded-full bg-rose-600" />
               Fora / Miss
             </span>
+            {rangeStartDraft !== null ? (
+              <span className="font-medium text-cyan-700">
+                Início (A) marcado no Compasso {rangeStartDraft + 1}: clique no compasso final (B)
+              </span>
+            ) : null}
           </div>
           <span>
-            Clique no compasso para posicionar · Espaço (Tocar/Pausar) · B/V (Bumbo) · F/J (Caixa) ·
-            D (Chimbal) · E (HH Aberto) · U (Crash)
+            Clique no compasso para opções e loop · Espaço (Tocar/Pausar) · B/V (Bumbo) · F/J
+            (Caixa) · D (Chimbal) · E (HH Aberto) · U (Crash)
           </span>
         </div>
       </div>
