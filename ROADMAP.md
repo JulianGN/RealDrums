@@ -169,6 +169,11 @@ O código será organizado em `src/` separando regras puras de negócio das APIs
 
 ---
 
+### Etapa 8 (Planejada): Expansão de Repetições e Ritornelos
+**Objetivo:** Expandir a leitura da `ScoreTimeline` para seguir a ordem real de execução quando o arquivo Guitar Pro possuir barras de repetição (ritornelos) e casas de 1ª/2ª vez, mantendo avaliação, retorno automático e loop A/B alinhados à passagem atual.
+
+---
+
 ## 5. Checklist de Validação Contínua
 
 - [ ] A interface prioriza a leitura limpa da partitura, sem distrações de jogo.

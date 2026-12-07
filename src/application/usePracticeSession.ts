@@ -24,6 +24,7 @@ import {
   type CursorGeometry,
   type ScoreVisualLayout,
 } from '../infrastructure/score/scoreVisualLayout.ts';
+import type { BackingTrackController } from './backingTrackTypes.ts';
 
 export type PracticePlaybackState = 'stopped' | 'counting_in' | 'playing' | 'paused';
 
@@ -94,6 +95,7 @@ interface UsePracticeSessionParams {
   readonly timeline: ScoreTimeline | null;
   readonly visualLayout: ScoreVisualLayout | null;
   readonly subscribeToHits: (listener: (hit: DrumHit) => void) => () => void;
+  readonly backingTrack?: BackingTrackController;
   readonly persistedSettings?: UserSettings;
   readonly onPersistSettings?: (
     updater: Partial<UserSettings> | ((prev: UserSettings) => UserSettings),
@@ -109,6 +111,9 @@ export interface UsePracticeSessionResult {
   readonly offsetMs: number;
   readonly metronomeMuted: boolean;
   readonly metronomeVolume: number;
+  readonly backingTrackEnabled: boolean;
+  readonly backingTrackVolume: number;
+  readonly backingTrackOffsetMs: number;
   readonly perfectWindowMs: number;
   readonly toleranceWindowMs: number;
   readonly rewindConfig: RewindPolicyConfig;
@@ -128,6 +133,9 @@ export interface UsePracticeSessionResult {
   readonly setOffsetMs: (offsetMs: number) => void;
   readonly setMetronomeMuted: (muted: boolean) => void;
   readonly setMetronomeVolume: (volume: number) => void;
+  readonly setBackingTrackEnabled: (enabled: boolean) => void;
+  readonly setBackingTrackVolume: (volume: number) => void;
+  readonly setBackingTrackOffsetMs: (offsetMs: number) => void;
   readonly setToleranceWindows: (perfectMs: number, toleranceMs: number) => void;
   readonly toggleRewindEnabled: () => void;
   readonly updateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
@@ -135,11 +143,12 @@ export interface UsePracticeSessionResult {
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
 }
 
-/** Coordena MasterClock, MetronomeEngine, TimingEvaluator, RewindPolicy e cursor de 60fps. */
+/** Coordena MasterClock, MetronomeEngine, alphaSynth, TimingEvaluator e RewindPolicy. */
 export function usePracticeSession({
   timeline,
   visualLayout,
   subscribeToHits,
+  backingTrack,
   persistedSettings,
   onPersistSettings,
 }: UsePracticeSessionParams): UsePracticeSessionResult {
@@ -158,6 +167,15 @@ export function usePracticeSession({
   const [internalMetronomeVolume, setInternalMetronomeVolume] = useState<number>(
     persistedSettings?.metronomeVolume ?? 0.7,
   );
+  const [internalBackingTrackEnabled, setInternalBackingTrackEnabled] = useState<boolean>(
+    persistedSettings?.backingTrackEnabled ?? true,
+  );
+  const [internalBackingTrackVolume, setInternalBackingTrackVolume] = useState<number>(
+    persistedSettings?.backingTrackVolume ?? 0.75,
+  );
+  const [internalBackingTrackOffsetMs, setInternalBackingTrackOffsetMs] = useState<number>(
+    persistedSettings?.backingTrackOffsetMs ?? 0,
+  );
   const [internalPerfectWindowMs, setInternalPerfectWindowMs] = useState<number>(
     persistedSettings?.perfectWindowMs ?? DEFAULT_PERFECT_WINDOW_MS,
   );
@@ -172,6 +190,10 @@ export function usePracticeSession({
   const offsetMs = persistedSettings?.offsetMs ?? internalOffsetMs;
   const metronomeMuted = persistedSettings?.metronomeMuted ?? internalMetronomeMuted;
   const metronomeVolume = persistedSettings?.metronomeVolume ?? internalMetronomeVolume;
+  const backingTrackEnabled = persistedSettings?.backingTrackEnabled ?? internalBackingTrackEnabled;
+  const backingTrackVolume = persistedSettings?.backingTrackVolume ?? internalBackingTrackVolume;
+  const backingTrackOffsetMs =
+    persistedSettings?.backingTrackOffsetMs ?? internalBackingTrackOffsetMs;
   const perfectWindowMs = persistedSettings?.perfectWindowMs ?? internalPerfectWindowMs;
   const toleranceWindowMs = persistedSettings?.toleranceWindowMs ?? internalToleranceWindowMs;
   const rewindConfig = persistedSettings?.rewind ?? internalRewindConfig;
@@ -198,6 +220,11 @@ export function usePracticeSession({
   const offsetMsRef = useRef<number>(offsetMs);
   const metronomeMutedRef = useRef<boolean>(metronomeMuted);
   const metronomeVolumeRef = useRef<number>(metronomeVolume);
+  const backingTrackRef = useRef<BackingTrackController | undefined>(backingTrack);
+  const backingTrackEnabledRef = useRef<boolean>(backingTrackEnabled);
+  const backingTrackVolumeRef = useRef<number>(backingTrackVolume);
+  const backingTrackOffsetMsRef = useRef<number>(backingTrackOffsetMs);
+  const lastBackingDriftResyncRef = useRef<number>(0);
   const toleranceRef = useRef({
     perfectWindowMs,
     toleranceWindowMs,
@@ -212,6 +239,20 @@ export function usePracticeSession({
 
   timelineRef.current = timeline;
   visualLayoutRef.current = visualLayout;
+  backingTrackRef.current = backingTrack;
+
+  useEffect(() => {
+    backingTrackEnabledRef.current = backingTrackEnabled;
+  }, [backingTrackEnabled]);
+
+  useEffect(() => {
+    backingTrackVolumeRef.current = backingTrackVolume;
+    backingTrackRef.current?.setMasterVolume(backingTrackVolume);
+  }, [backingTrackVolume]);
+
+  useEffect(() => {
+    backingTrackOffsetMsRef.current = backingTrackOffsetMs;
+  }, [backingTrackOffsetMs]);
 
   useEffect(() => {
     countInBarsRef.current = countInBars;
@@ -312,11 +353,47 @@ export function usePracticeSession({
     setEvaluationVersion((prev) => prev + 1);
   }, []);
 
+  const syncBackingTrackToScoreMs = useCallback((scoreMs: number) => {
+    const controller = backingTrackRef.current;
+    const activeTimeline = timelineRef.current;
+    if (!controller || !activeTimeline) {
+      return;
+    }
+
+    const targetMs = Math.max(
+      0,
+      scoreMs + backingTrackOffsetMsRef.current * playbackRateRef.current,
+    );
+    const linearTick = activeTimeline.tempoMap.msToTick(targetMs);
+    controller.setLinearTickPosition(linearTick);
+  }, []);
+
+  const startBackingTrackAt = useCallback(
+    (scoreMs: number) => {
+      const controller = backingTrackRef.current;
+      if (
+        !controller ||
+        !backingTrackEnabledRef.current ||
+        !controller.isReady() ||
+        !controller.hasAudibleTrack()
+      ) {
+        return;
+      }
+
+      controller.setPlaybackSpeed(playbackRateRef.current);
+      controller.setMasterVolume(backingTrackVolumeRef.current);
+      syncBackingTrackToScoreMs(scoreMs);
+      controller.play();
+    },
+    [syncBackingTrackToScoreMs],
+  );
+
   const pause = useCallback(() => {
     const clock = masterClockRef.current;
     if (playbackStateRef.current === 'counting_in') {
       stopRafLoop();
       metronomeRef.current?.stop();
+      backingTrackRef.current?.pause();
       playbackStateRef.current = 'paused';
       setCountInProgress(null);
       setPlaybackState('paused');
@@ -331,6 +408,7 @@ export function usePracticeSession({
     stopRafLoop();
     clock.pause();
     metronomeRef.current?.stop();
+    backingTrackRef.current?.pause();
     playbackStateRef.current = 'paused';
     setPlaybackState('paused');
 
@@ -346,6 +424,7 @@ export function usePracticeSession({
         return;
       }
 
+      backingTrackRef.current?.activateAudio();
       await ensureAudioEngine();
       const audioContext = audioContextRef.current;
       const clock = masterClockRef.current;
@@ -360,11 +439,17 @@ export function usePracticeSession({
         clock.stop(clampedTargetMs);
         clock.play();
         metronome.start();
+        startBackingTrackAt(clampedTargetMs);
         playbackStateRef.current = 'playing';
         setCountInProgress(null);
         setPlaybackState('playing');
         startRafLoopRef.current();
         return;
+      }
+
+      backingTrackRef.current?.pause();
+      if (backingTrackEnabledRef.current && backingTrackRef.current?.isReady()) {
+        syncBackingTrackToScoreMs(clampedTargetMs);
       }
 
       clock.stop(clampedTargetMs);
@@ -417,6 +502,7 @@ export function usePracticeSession({
         if (nowAudioSec >= targetPlayAudioSec - 0.008) {
           clock.play(targetPlayAudioSec);
           metronome.start();
+          startBackingTrackAt(clampedTargetMs);
           playbackStateRef.current = 'playing';
           setCountInProgress(null);
           setPlaybackState('playing');
@@ -474,7 +560,13 @@ export function usePracticeSession({
 
       rafIdRef.current = window.requestAnimationFrame(tickCountIn);
     },
-    [emitCursorFrame, ensureAudioEngine, stopRafLoop],
+    [
+      emitCursorFrame,
+      ensureAudioEngine,
+      startBackingTrackAt,
+      stopRafLoop,
+      syncBackingTrackToScoreMs,
+    ],
   );
 
   const handleRewindDecision = useCallback(
@@ -502,6 +594,7 @@ export function usePracticeSession({
 
       stopRafLoop();
       metronomeRef.current?.stop();
+      backingTrackRef.current?.pause();
       masterClockRef.current?.stop(decision.targetScoreTimeMs);
       evaluatorRef.current?.resetFromScoreTime(decision.targetScoreTimeMs);
       syncSummaryFromEvaluator();
@@ -600,6 +693,9 @@ export function usePracticeSession({
           if (scoreTimeMs >= loopEndMs) {
             clock.seekToScoreMs(startMeasure.startTimeMs);
             metronomeRef.current?.resync();
+            if (backingTrackEnabledRef.current && backingTrackRef.current?.isReady()) {
+              syncBackingTrackToScoreMs(startMeasure.startTimeMs);
+            }
             evaluator?.resetFromScoreTime(startMeasure.startTimeMs);
             syncSummaryFromEvaluator();
             rewindPolicyRef.current.reset();
@@ -623,6 +719,7 @@ export function usePracticeSession({
       if (scoreTimeMs >= endThresholdMs) {
         clock.stop(0);
         metronomeRef.current?.stop();
+        backingTrackRef.current?.stop();
         rewindPolicyRef.current.reset();
         playbackStateRef.current = 'stopped';
         setPlaybackState('stopped');
@@ -636,7 +733,13 @@ export function usePracticeSession({
     };
 
     rafIdRef.current = window.requestAnimationFrame(tickFrame);
-  }, [emitCursorFrame, handleRewindDecision, stopRafLoop, syncSummaryFromEvaluator]);
+  }, [
+    emitCursorFrame,
+    handleRewindDecision,
+    stopRafLoop,
+    syncBackingTrackToScoreMs,
+    syncSummaryFromEvaluator,
+  ]);
 
   useEffect(() => {
     startRafLoopRef.current = startRafLoop;
@@ -763,6 +866,7 @@ export function usePracticeSession({
     stopRafLoop();
     masterClockRef.current?.stop(0);
     metronomeRef.current?.stop();
+    backingTrackRef.current?.stop();
     evaluatorRef.current?.reset();
     rewindPolicyRef.current.reset();
 
@@ -793,6 +897,7 @@ export function usePracticeSession({
       if (playbackStateRef.current === 'counting_in') {
         stopRafLoop();
         metronomeRef.current?.stop();
+        backingTrackRef.current?.pause();
         playbackStateRef.current = 'paused';
         setCountInProgress(null);
         setPlaybackState('paused');
@@ -800,6 +905,9 @@ export function usePracticeSession({
 
       masterClockRef.current?.seekToScoreMs(measure.startTimeMs);
       metronomeRef.current?.resync();
+      if (backingTrackEnabledRef.current && backingTrackRef.current?.isReady()) {
+        syncBackingTrackToScoreMs(measure.startTimeMs);
+      }
       evaluatorRef.current?.resetFromScoreTime(measure.startTimeMs);
       rewindPolicyRef.current.reset();
       syncSummaryFromEvaluator();
@@ -810,7 +918,7 @@ export function usePracticeSession({
       setCurrentTimeMs(measure.startTimeMs);
       emitCursorFrame(measure.startTimeMs);
     },
-    [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator],
+    [emitCursorFrame, stopRafLoop, syncBackingTrackToScoreMs, syncSummaryFromEvaluator],
   );
 
   const setCountInBars = useCallback(
@@ -832,6 +940,7 @@ export function usePracticeSession({
     setPlaybackRateState(clamped);
     masterClockRef.current?.setPlaybackRate(clamped);
     metronomeRef.current?.resync();
+    backingTrackRef.current?.setPlaybackSpeed(clamped);
   }, []);
 
   const setManualBpm = useCallback(
@@ -886,6 +995,92 @@ export function usePracticeSession({
     },
     [onPersistSettings],
   );
+
+  const setBackingTrackEnabled = useCallback(
+    (enabled: boolean) => {
+      backingTrackEnabledRef.current = enabled;
+      if (enabled) {
+        if (playbackStateRef.current === 'playing') {
+          startBackingTrackAt(masterClockRef.current?.getCurrentScoreTimeMs() ?? 0);
+        }
+      } else {
+        backingTrackRef.current?.pause();
+      }
+      if (onPersistSettings) {
+        onPersistSettings({ backingTrackEnabled: enabled });
+      } else {
+        setInternalBackingTrackEnabled(enabled);
+      }
+    },
+    [onPersistSettings, startBackingTrackAt],
+  );
+
+  const setBackingTrackVolume = useCallback(
+    (volume: number) => {
+      const clamped = Number(Math.min(1, Math.max(0, volume)).toFixed(2));
+      backingTrackVolumeRef.current = clamped;
+      backingTrackRef.current?.setMasterVolume(clamped);
+      if (onPersistSettings) {
+        onPersistSettings({ backingTrackVolume: clamped });
+      } else {
+        setInternalBackingTrackVolume(clamped);
+      }
+    },
+    [onPersistSettings],
+  );
+
+  const setBackingTrackOffsetMs = useCallback(
+    (nextOffsetMs: number) => {
+      const clamped = Math.round(Math.min(200, Math.max(-200, nextOffsetMs)));
+      backingTrackOffsetMsRef.current = clamped;
+      if (playbackStateRef.current === 'playing' && backingTrackEnabledRef.current) {
+        syncBackingTrackToScoreMs(masterClockRef.current?.getCurrentScoreTimeMs() ?? 0);
+      }
+      if (onPersistSettings) {
+        onPersistSettings({ backingTrackOffsetMs: clamped });
+      } else {
+        setInternalBackingTrackOffsetMs(clamped);
+      }
+    },
+    [onPersistSettings, syncBackingTrackToScoreMs],
+  );
+
+  useEffect(() => {
+    if (!backingTrack) {
+      return;
+    }
+
+    return backingTrack.subscribeToPositionChanged((synthLinearTick, isSeek) => {
+      if (
+        isSeek ||
+        playbackStateRef.current !== 'playing' ||
+        !backingTrackEnabledRef.current ||
+        !backingTrack.hasAudibleTrack()
+      ) {
+        return;
+      }
+
+      const activeTimeline = timelineRef.current;
+      const clock = masterClockRef.current;
+      if (!activeTimeline || !clock) {
+        return;
+      }
+
+      const synthMs = activeTimeline.tempoMap.tickToMs(synthLinearTick);
+      const expectedMs = Math.max(
+        0,
+        clock.getCurrentScoreTimeMs() + backingTrackOffsetMsRef.current * playbackRateRef.current,
+      );
+
+      if (Math.abs(synthMs - expectedMs) > 80) {
+        const now = performance.now();
+        if (now - lastBackingDriftResyncRef.current >= 500) {
+          lastBackingDriftResyncRef.current = now;
+          syncBackingTrackToScoreMs(clock.getCurrentScoreTimeMs());
+        }
+      }
+    });
+  }, [backingTrack, syncBackingTrackToScoreMs]);
 
   const setToleranceWindows = useCallback(
     (perfectMs: number, toleranceMs: number) => {
@@ -989,6 +1184,9 @@ export function usePracticeSession({
     offsetMs,
     metronomeMuted,
     metronomeVolume,
+    backingTrackEnabled,
+    backingTrackVolume,
+    backingTrackOffsetMs,
     perfectWindowMs,
     toleranceWindowMs,
     rewindConfig,
@@ -1008,6 +1206,9 @@ export function usePracticeSession({
     setOffsetMs,
     setMetronomeMuted,
     setMetronomeVolume,
+    setBackingTrackEnabled,
+    setBackingTrackVolume,
+    setBackingTrackOffsetMs,
     setToleranceWindows,
     toggleRewindEnabled,
     updateRewindConfig,

@@ -35,4 +35,19 @@ describe('UserSettings', () => {
     expect(corrupted.recoveredFromInvalidData).toBe(true);
     expect(corrupted.settings).toEqual(createDefaultUserSettings());
   });
+
+  it('preenche defaults de backing track para perfis antigos salvos', () => {
+    const legacy: Record<string, unknown> = {
+      ...createDefaultUserSettings(),
+    };
+    Reflect.deleteProperty(legacy, 'backingTrackEnabled');
+    Reflect.deleteProperty(legacy, 'backingTrackVolume');
+    Reflect.deleteProperty(legacy, 'backingTrackOffsetMs');
+
+    const parsed = parseUserSettingsOrDefault(legacy);
+    expect(parsed.recoveredFromInvalidData).toBe(false);
+    expect(parsed.settings.backingTrackEnabled).toBe(true);
+    expect(parsed.settings.backingTrackVolume).toBe(0.75);
+    expect(parsed.settings.backingTrackOffsetMs).toBe(0);
+  });
 });

@@ -1,4 +1,7 @@
 import {
+  AudioLines,
+  Headphones,
+  ListMusic,
   Minimize2,
   Pause,
   Play,
@@ -12,6 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import type {
+  BackingTrackChannelState,
+  SoundFontLoadStatus,
+} from '../../application/backingTrackTypes.ts';
 import type {
   CountInProgress,
   PracticePlaybackState,
@@ -39,6 +46,13 @@ interface TransportBarProps {
   readonly offsetMs: number;
   readonly metronomeMuted: boolean;
   readonly metronomeVolume: number;
+  readonly backingTrackEnabled: boolean;
+  readonly backingTrackVolume: number;
+  readonly backingTrackOffsetMs: number;
+  readonly mixerTracks: readonly BackingTrackChannelState[];
+  readonly soundFontStatus: SoundFontLoadStatus;
+  readonly soundFontProgress: number;
+  readonly hasNonPercussionTracks: boolean;
   readonly perfectWindowMs: number;
   readonly toleranceWindowMs: number;
   readonly rewindConfig: RewindPolicyConfig;
@@ -55,6 +69,12 @@ interface TransportBarProps {
   readonly onChangeOffsetMs: (offsetMs: number) => void;
   readonly onToggleMetronomeMute: (muted: boolean) => void;
   readonly onChangeMetronomeVolume: (volume: number) => void;
+  readonly onToggleBackingTrack: (enabled: boolean) => void;
+  readonly onChangeBackingTrackVolume: (volume: number) => void;
+  readonly onChangeBackingTrackOffsetMs: (offsetMs: number) => void;
+  readonly onToggleTrackMute: (trackIndex: number, muted: boolean) => void;
+  readonly onToggleTrackSolo: (trackIndex: number, solo: boolean) => void;
+  readonly onChangeTrackVolume: (trackIndex: number, volume: number) => void;
   readonly onChangeTolerance: (perfectMs: number, toleranceMs: number) => void;
   readonly onToggleRewindEnabled: () => void;
   readonly onUpdateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
@@ -113,6 +133,13 @@ export function TransportBar({
   offsetMs,
   metronomeMuted,
   metronomeVolume,
+  backingTrackEnabled,
+  backingTrackVolume,
+  backingTrackOffsetMs,
+  mixerTracks,
+  soundFontStatus,
+  soundFontProgress,
+  hasNonPercussionTracks,
   perfectWindowMs,
   toleranceWindowMs,
   rewindConfig,
@@ -129,6 +156,12 @@ export function TransportBar({
   onChangeOffsetMs,
   onToggleMetronomeMute,
   onChangeMetronomeVolume,
+  onToggleBackingTrack,
+  onChangeBackingTrackVolume,
+  onChangeBackingTrackOffsetMs,
+  onToggleTrackMute,
+  onToggleTrackSolo,
+  onChangeTrackVolume,
   onChangeTolerance,
   onToggleRewindEnabled,
   onUpdateRewindConfig,
@@ -136,6 +169,7 @@ export function TransportBar({
 }: TransportBarProps) {
   const [showCalibration, setShowCalibration] = useState(false);
   const [showRewindSettings, setShowRewindSettings] = useState(false);
+  const [showMixer, setShowMixer] = useState(false);
 
   const isPlaying = playbackState === 'playing';
   const isCountingIn = playbackState === 'counting_in';
@@ -295,6 +329,42 @@ export function TransportBar({
                 onChange={(event) => onChangeMetronomeVolume(Number(event.target.value) / 100)}
                 className="w-12 accent-cyan-600"
               />
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onToggleBackingTrack(!backingTrackEnabled)}
+              title={
+                backingTrackEnabled
+                  ? 'Banda de apoio ativa (clique para silenciar)'
+                  : 'Banda de apoio desligada (clique para ativar)'
+              }
+              aria-label="Alternar banda de apoio"
+              className={`inline-flex cursor-pointer items-center gap-1 border-b-2 px-1.5 py-1 font-medium transition ${
+                backingTrackEnabled
+                  ? 'border-cyan-600 text-cyan-700'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-700'
+              }`}
+            >
+              <AudioLines className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {soundFontStatus === 'loading' ? `Banda ${soundFontProgress}%` : 'Banda'}
+              </span>
+            </button>
+            {!compactMode ? (
+              <button
+                type="button"
+                onClick={() => setShowMixer((prev) => !prev)}
+                title="Mixer de faixas da banda"
+                aria-label="Mixer de faixas da banda"
+                className={`cursor-pointer p-1 transition ${
+                  showMixer ? 'text-cyan-900' : 'text-cyan-700 hover:text-cyan-900'
+                }`}
+              >
+                <ListMusic className="h-3.5 w-3.5" />
+              </button>
             ) : null}
           </div>
 
@@ -691,6 +761,128 @@ export function TransportBar({
               className="w-full accent-amber-600"
             />
           </div>
+        </div>
+      ) : null}
+
+      {!compactMode && showMixer ? (
+        <div className="mt-3 border-t border-neutral-100 pt-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-neutral-900">Mixer da Banda (alphaSynth)</span>
+              {soundFontStatus === 'loading' ? (
+                <span className="font-mono text-cyan-700">
+                  Carregando SoundFont ({soundFontProgress}%)...
+                </span>
+              ) : !hasNonPercussionTracks ? (
+                <span className="text-neutral-400">
+                  Partitura apenas com bateria (mutada por padrão para não conflitar com seu módulo)
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5">
+              <div className="flex items-center gap-2">
+                <label htmlFor="backing-volume-slider" className="text-neutral-600">
+                  Volume geral
+                </label>
+                <input
+                  id="backing-volume-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(backingTrackVolume * 100)}
+                  onChange={(event) => onChangeBackingTrackVolume(Number(event.target.value) / 100)}
+                  className="w-20 accent-cyan-600"
+                />
+                <span className="w-8 text-right font-mono text-neutral-700">
+                  {Math.round(backingTrackVolume * 100)}%
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label htmlFor="backing-offset-slider" className="text-neutral-600">
+                  Atraso da banda
+                </label>
+                <input
+                  id="backing-offset-slider"
+                  type="range"
+                  min={-200}
+                  max={200}
+                  step={5}
+                  value={backingTrackOffsetMs}
+                  onChange={(event) => onChangeBackingTrackOffsetMs(Number(event.target.value))}
+                  className="w-20 accent-cyan-600"
+                />
+                <span className="w-14 text-right font-mono text-cyan-700">
+                  {backingTrackOffsetMs >= 0 ? `+${backingTrackOffsetMs}` : backingTrackOffsetMs} ms
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {mixerTracks.length > 0 ? (
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {mixerTracks.map((track) => (
+                <div
+                  key={track.trackIndex}
+                  className="flex items-center justify-between gap-2 border-b border-neutral-100 py-1.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="truncate font-medium text-neutral-900">{track.name}</span>
+                    {track.isPercussion ? (
+                      <span className="ml-1.5 text-[10px] text-neutral-400">(Bateria)</span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackMute(track.trackIndex, !track.muted)}
+                      title={track.muted ? 'Ativar faixa' : 'Silenciar faixa'}
+                      aria-label={track.muted ? `Ativar ${track.name}` : `Silenciar ${track.name}`}
+                      className={`cursor-pointer p-1 transition ${
+                        track.muted
+                          ? 'text-neutral-300 hover:text-neutral-600'
+                          : 'text-cyan-700 hover:text-cyan-900'
+                      }`}
+                    >
+                      {track.muted ? (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackSolo(track.trackIndex, !track.solo)}
+                      title={track.solo ? 'Desativar solo' : 'Solo nesta faixa'}
+                      aria-label={
+                        track.solo ? `Desativar solo em ${track.name}` : `Solo em ${track.name}`
+                      }
+                      className={`cursor-pointer p-1 transition ${
+                        track.solo ? 'text-cyan-600' : 'text-neutral-300 hover:text-neutral-600'
+                      }`}
+                    >
+                      <Headphones className="h-3.5 w-3.5" />
+                    </button>
+
+                    <input
+                      aria-label={`Volume de ${track.name}`}
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(track.volume * 100)}
+                      onChange={(event) =>
+                        onChangeTrackVolume(track.trackIndex, Number(event.target.value) / 100)
+                      }
+                      className="w-16 accent-cyan-600"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

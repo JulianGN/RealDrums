@@ -46,7 +46,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,woff,ttf,otf,json,wasm}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,woff,ttf,otf,json,wasm,sf3}'],
+        globIgnores: ['**/sonivox.sf2'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,

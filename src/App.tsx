@@ -67,6 +67,7 @@ export function App() {
     timeline: scoreSession.timeline,
     visualLayout: scoreSession.visualLayout,
     subscribeToHits,
+    backingTrack: scoreSession.backingTrackController,
     persistedSettings: userSettings.settings,
     onPersistSettings: userSettings.updateSettings,
   });
@@ -278,6 +279,13 @@ export function App() {
               offsetMs={practiceSession.offsetMs}
               metronomeMuted={practiceSession.metronomeMuted}
               metronomeVolume={practiceSession.metronomeVolume}
+              backingTrackEnabled={practiceSession.backingTrackEnabled}
+              backingTrackVolume={practiceSession.backingTrackVolume}
+              backingTrackOffsetMs={practiceSession.backingTrackOffsetMs}
+              mixerTracks={scoreSession.mixerTracks}
+              soundFontStatus={scoreSession.soundFontStatus}
+              soundFontProgress={scoreSession.soundFontProgress}
+              hasNonPercussionTracks={scoreSession.hasNonPercussionTracks}
               perfectWindowMs={practiceSession.perfectWindowMs}
               toleranceWindowMs={practiceSession.toleranceWindowMs}
               rewindConfig={practiceSession.rewindConfig}
@@ -296,6 +304,12 @@ export function App() {
               onChangeOffsetMs={practiceSession.setOffsetMs}
               onToggleMetronomeMute={practiceSession.setMetronomeMuted}
               onChangeMetronomeVolume={practiceSession.setMetronomeVolume}
+              onToggleBackingTrack={practiceSession.setBackingTrackEnabled}
+              onChangeBackingTrackVolume={practiceSession.setBackingTrackVolume}
+              onChangeBackingTrackOffsetMs={practiceSession.setBackingTrackOffsetMs}
+              onToggleTrackMute={scoreSession.setTrackMuted}
+              onToggleTrackSolo={scoreSession.setTrackSolo}
+              onChangeTrackVolume={scoreSession.setTrackVolume}
               onChangeTolerance={practiceSession.setToleranceWindows}
               onToggleRewindEnabled={practiceSession.toggleRewindEnabled}
               onUpdateRewindConfig={practiceSession.updateRewindConfig}

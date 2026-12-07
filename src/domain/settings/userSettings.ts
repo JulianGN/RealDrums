@@ -23,6 +23,9 @@ export const UserSettingsSchema = z
     metronomeVolume: z.number().finite().min(0).max(1),
     scoreLayoutMode: ScoreLayoutModeSchema,
     scoreMappingMode: ScoreMappingModeSchema,
+    backingTrackEnabled: z.boolean().default(true),
+    backingTrackVolume: z.number().finite().min(0).max(1).default(0.75),
+    backingTrackOffsetMs: z.number().int().min(-200).max(200).default(0),
     rewind: RewindPolicyConfigSchema,
   })
   .superRefine((settings, ctx) => {
@@ -60,6 +63,9 @@ export function createDefaultUserSettings(): UserSettings {
     metronomeVolume: 0.7,
     scoreLayoutMode: 'page',
     scoreMappingMode: 'grouped',
+    backingTrackEnabled: true,
+    backingTrackVolume: 0.75,
+    backingTrackOffsetMs: 0,
     rewind: { ...DEFAULT_REWIND_POLICY_CONFIG },
   };
 }
