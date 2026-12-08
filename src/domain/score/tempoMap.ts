@@ -92,22 +92,59 @@ export class TempoMap {
     return this.events[0]?.bpm ?? 120;
   }
 
+  private findSegmentByTick(tick: number): TempoSegment | undefined {
+    if (this.segments.length <= 1) {
+      return this.segments[0];
+    }
+
+    let low = 0;
+    let high = this.segments.length - 1;
+    let result = this.segments[0];
+
+    while (low <= high) {
+      const mid = (low + high) >>> 1;
+      const segment = this.segments[mid];
+      if (segment && segment.startTick <= tick) {
+        result = segment;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    return result;
+  }
+
+  private findSegmentByMs(ms: number): TempoSegment | undefined {
+    if (this.segments.length <= 1) {
+      return this.segments[0];
+    }
+
+    let low = 0;
+    let high = this.segments.length - 1;
+    let result = this.segments[0];
+
+    while (low <= high) {
+      const mid = (low + high) >>> 1;
+      const segment = this.segments[mid];
+      if (segment && segment.startMs <= ms) {
+        result = segment;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    return result;
+  }
+
   /** Retorna o BPM ativo em um determinado tick da partitura. */
   getBpmAtTick(tick: number): number {
     if (!Number.isFinite(tick) || tick < 0) {
       throw new RangeError(`Tick inválido para consulta de BPM: ${tick}`);
     }
 
-    let activeBpm = this.getInitialBpm();
-    for (const segment of this.segments) {
-      if (segment.startTick <= tick) {
-        activeBpm = segment.bpm;
-      } else {
-        break;
-      }
-    }
-
-    return activeBpm;
+    return this.findSegmentByTick(tick)?.bpm ?? this.getInitialBpm();
   }
 
   /** Converte um instante em ticks para milissegundos acumulados. */
@@ -116,15 +153,7 @@ export class TempoMap {
       throw new RangeError(`Tick inválido para conversão em ms: ${tick}`);
     }
 
-    let activeSegment = this.segments[0];
-    for (const segment of this.segments) {
-      if (segment.startTick <= tick) {
-        activeSegment = segment;
-      } else {
-        break;
-      }
-    }
-
+    const activeSegment = this.findSegmentByTick(tick);
     if (!activeSegment) {
       return 0;
     }
@@ -139,15 +168,7 @@ export class TempoMap {
       throw new RangeError(`Tempo em ms inválido para conversão em tick: ${ms}`);
     }
 
-    let activeSegment = this.segments[0];
-    for (const segment of this.segments) {
-      if (segment.startMs <= ms) {
-        activeSegment = segment;
-      } else {
-        break;
-      }
-    }
-
+    const activeSegment = this.findSegmentByMs(ms);
     if (!activeSegment) {
       return 0;
     }

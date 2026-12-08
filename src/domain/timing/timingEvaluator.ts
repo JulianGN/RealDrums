@@ -89,6 +89,16 @@ export class TimingEvaluator {
   private extraHitCount = 0;
   private lastHitDeltaMs: number | null = null;
   private lastHitStatus: NoteEvaluationStatus | 'extra' | null = null;
+  private nextMissScanIndex = 0;
+  private evaluatedCount = 0;
+  private perfectCount = 0;
+  private earlyWithinCount = 0;
+  private lateWithinCount = 0;
+  private outOfToleranceCount = 0;
+  private missCount = 0;
+  private withinCount = 0;
+  private deltaSum = 0;
+  private deltaCount = 0;
 
   constructor(timeline: ScoreTimeline, config?: Partial<TimingToleranceConfig>) {
     this.timeline = timeline;
@@ -111,6 +121,66 @@ export class TimingEvaluator {
     this.config = TimingToleranceConfigSchema.parse(config);
   }
 
+  private adjustEvaluationCounters(evaluation: NoteEvaluation, sign: 1 | -1): void {
+    if (evaluation.status === 'pending') {
+      return;
+    }
+
+    this.evaluatedCount += sign;
+
+    if (evaluation.status === 'miss') {
+      this.missCount += sign;
+      return;
+    }
+
+    if (evaluation.deltaMs !== null) {
+      this.deltaSum += sign * evaluation.deltaMs;
+      this.deltaCount += sign;
+      if (this.deltaCount === 0) {
+        this.deltaSum = 0;
+      }
+    }
+
+    if (evaluation.withinTolerance) {
+      this.withinCount += sign;
+    } else {
+      this.outOfToleranceCount += sign;
+    }
+
+    if (evaluation.status === 'perfect') {
+      this.perfectCount += sign;
+    } else if (evaluation.status === 'early' && evaluation.withinTolerance) {
+      this.earlyWithinCount += sign;
+    } else if (evaluation.status === 'late' && evaluation.withinTolerance) {
+      this.lateWithinCount += sign;
+    }
+  }
+
+  private applyEvaluationDelta(previous: NoteEvaluation | undefined, next: NoteEvaluation): void {
+    if (previous) {
+      this.adjustEvaluationCounters(previous, -1);
+    }
+    this.adjustEvaluationCounters(next, 1);
+  }
+
+  private findFirstNoteIndexAtOrAfter(timeMs: number): number {
+    const notes = this.timeline.notes;
+    let low = 0;
+    let high = notes.length;
+
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const note = notes[mid];
+      if (note && note.targetTimeMs < timeMs) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+
+    return low;
+  }
+
   /** Reinicia todas as notas para `pending` e limpa os contadores da sessão. */
   reset(): void {
     this.evaluations.clear();
@@ -120,6 +190,16 @@ export class TimingEvaluator {
     this.extraHitCount = 0;
     this.lastHitDeltaMs = null;
     this.lastHitStatus = null;
+    this.nextMissScanIndex = 0;
+    this.evaluatedCount = 0;
+    this.perfectCount = 0;
+    this.earlyWithinCount = 0;
+    this.lateWithinCount = 0;
+    this.outOfToleranceCount = 0;
+    this.missCount = 0;
+    this.withinCount = 0;
+    this.deltaSum = 0;
+    this.deltaCount = 0;
   }
 
   /** Reseta para `pending` todas as notas a partir de um instante da partitura. */
@@ -128,11 +208,21 @@ export class TimingEvaluator {
       throw new RangeError(`Instante inválido para reset parcial: ${startScoreTimeMs}`);
     }
 
-    for (const note of this.timeline.notes) {
-      if (note.targetTimeMs >= startScoreTimeMs) {
-        this.evaluations.set(note.id, createPendingEvaluation(note.id));
+    const notes = this.timeline.notes;
+    const startIdx = this.findFirstNoteIndexAtOrAfter(startScoreTimeMs);
+
+    for (let i = startIdx; i < notes.length; i += 1) {
+      const note = notes[i];
+      if (!note || note.targetTimeMs < startScoreTimeMs) {
+        continue;
       }
+      const previous = this.evaluations.get(note.id);
+      const pending = createPendingEvaluation(note.id);
+      this.evaluations.set(note.id, pending);
+      this.applyEvaluationDelta(previous, pending);
     }
+
+    this.nextMissScanIndex = Math.min(this.nextMissScanIndex, startIdx);
     this.lastHitDeltaMs = null;
     this.lastHitStatus = null;
   }
@@ -146,11 +236,24 @@ export class TimingEvaluator {
       throw new RangeError(`Velocidade inválida na avaliação: ${playbackRate}`);
     }
 
+    const notes = this.timeline.notes;
+    const maxScoreWindow = this.config.captureWindowMs * playbackRate;
+    const startIdx = this.findFirstNoteIndexAtOrAfter(hitScoreTimeMs - maxScoreWindow);
+    const maxTargetTimeMs = hitScoreTimeMs + maxScoreWindow;
+
     let bestNote: ExpectedDrumNote | null = null;
+    let bestExisting: NoteEvaluation | undefined;
     let bestDeltaRealMs = 0;
     let bestAbsDelta = Number.POSITIVE_INFINITY;
 
-    for (const note of this.timeline.notes) {
+    for (let i = startIdx; i < notes.length; i += 1) {
+      const note = notes[i];
+      if (!note) {
+        continue;
+      }
+      if (note.targetTimeMs > maxTargetTimeMs) {
+        break;
+      }
       if (note.piece !== hit.piece) {
         continue;
       }
@@ -167,6 +270,7 @@ export class TimingEvaluator {
         bestAbsDelta = absDelta;
         bestDeltaRealMs = deltaRealMs;
         bestNote = note;
+        bestExisting = existing;
       }
     }
 
@@ -206,6 +310,7 @@ export class TimingEvaluator {
     };
 
     this.evaluations.set(bestNote.id, evaluation);
+    this.applyEvaluationDelta(bestExisting, evaluation);
     this.lastHitDeltaMs = roundedDeltaMs;
     this.lastHitStatus = status;
 
@@ -225,26 +330,44 @@ export class TimingEvaluator {
       throw new RangeError(`Velocidade inválida ao avançar tempo: ${playbackRate}`);
     }
 
+    const notes = this.timeline.notes;
     const newlyMissed: NoteEvaluation[] = [];
 
-    for (const note of this.timeline.notes) {
+    for (let i = this.nextMissScanIndex; i < notes.length; i += 1) {
+      const note = notes[i];
+      if (!note) {
+        if (i === this.nextMissScanIndex) {
+          this.nextMissScanIndex = i + 1;
+        }
+        continue;
+      }
+
       const existing = this.evaluations.get(note.id);
       if (!existing || existing.status !== 'pending') {
+        if (i === this.nextMissScanIndex) {
+          this.nextMissScanIndex = i + 1;
+        }
         continue;
       }
 
       const elapsedRealMs = (currentScoreTimeMs - note.targetTimeMs) / playbackRate;
-      if (elapsedRealMs > this.config.captureWindowMs) {
-        const missedEvaluation: NoteEvaluation = {
-          noteId: note.id,
-          status: 'miss',
-          deltaMs: null,
-          withinTolerance: false,
-          hitId: null,
-          evaluatedAtScoreMs: currentScoreTimeMs,
-        };
-        this.evaluations.set(note.id, missedEvaluation);
-        newlyMissed.push(missedEvaluation);
+      if (elapsedRealMs <= this.config.captureWindowMs) {
+        break;
+      }
+
+      const missedEvaluation: NoteEvaluation = {
+        noteId: note.id,
+        status: 'miss',
+        deltaMs: null,
+        withinTolerance: false,
+        hitId: null,
+        evaluatedAtScoreMs: currentScoreTimeMs,
+      };
+      this.evaluations.set(note.id, missedEvaluation);
+      this.applyEvaluationDelta(existing, missedEvaluation);
+      newlyMissed.push(missedEvaluation);
+      if (i === this.nextMissScanIndex) {
+        this.nextMissScanIndex = i + 1;
       }
     }
 
@@ -263,60 +386,21 @@ export class TimingEvaluator {
 
   /** Calcula os indicadores agregados da sessão atual de leitura. */
   getSummary(): TimingSessionSummary {
-    let evaluatedCount = 0;
-    let perfectCount = 0;
-    let earlyWithinCount = 0;
-    let lateWithinCount = 0;
-    let outOfToleranceCount = 0;
-    let missCount = 0;
-    let withinCount = 0;
-    let deltaSum = 0;
-    let deltaCount = 0;
-
-    for (const evaluation of this.evaluations.values()) {
-      if (evaluation.status === 'pending') {
-        continue;
-      }
-
-      evaluatedCount += 1;
-
-      if (evaluation.status === 'miss') {
-        missCount += 1;
-        continue;
-      }
-
-      if (evaluation.deltaMs !== null) {
-        deltaSum += evaluation.deltaMs;
-        deltaCount += 1;
-      }
-
-      if (evaluation.withinTolerance) {
-        withinCount += 1;
-      } else {
-        outOfToleranceCount += 1;
-      }
-
-      if (evaluation.status === 'perfect') {
-        perfectCount += 1;
-      } else if (evaluation.status === 'early' && evaluation.withinTolerance) {
-        earlyWithinCount += 1;
-      } else if (evaluation.status === 'late' && evaluation.withinTolerance) {
-        lateWithinCount += 1;
-      }
-    }
-
     const accuracyPercent =
-      evaluatedCount > 0 ? Number(((withinCount / evaluatedCount) * 100).toFixed(1)) : 0;
-    const averageDeltaMs = deltaCount > 0 ? Number((deltaSum / deltaCount).toFixed(1)) : null;
+      this.evaluatedCount > 0
+        ? Number(((this.withinCount / this.evaluatedCount) * 100).toFixed(1))
+        : 0;
+    const averageDeltaMs =
+      this.deltaCount > 0 ? Number((this.deltaSum / this.deltaCount).toFixed(1)) : null;
 
     return {
       totalNotes: this.timeline.notes.length,
-      evaluatedCount,
-      perfectCount,
-      earlyWithinCount,
-      lateWithinCount,
-      outOfToleranceCount,
-      missCount,
+      evaluatedCount: this.evaluatedCount,
+      perfectCount: this.perfectCount,
+      earlyWithinCount: this.earlyWithinCount,
+      lateWithinCount: this.lateWithinCount,
+      outOfToleranceCount: this.outOfToleranceCount,
+      missCount: this.missCount,
       extraHitCount: this.extraHitCount,
       accuracyPercent,
       averageDeltaMs,

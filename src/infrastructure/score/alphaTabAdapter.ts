@@ -4,11 +4,14 @@ import {
   PlayerMode,
   ScrollMode,
   Settings,
+  importer,
   model,
   rendering,
 } from '@coderline/alphatab';
 import type { BackingTrackBarMapping } from '../../domain/score/backingTrackAlignment.ts';
 import type { ScoreTimeline } from '../../domain/score/scoreTimeline.ts';
+import { extractTrackSummaries, findDefaultDrumTrackIndex } from './alphaTabExtractor.ts';
+import { ensurePercussionNoteHeads, normalizeDrumScore } from './drumScoreNormalizer.ts';
 
 export type ScoreLayoutMode = 'page' | 'horizontal';
 
@@ -19,32 +22,10 @@ export interface PlayerPositionSnapshot {
   readonly isSeek: boolean;
 }
 
+export { ensurePercussionNoteHeads };
+
 function toAlphaTabLayoutMode(mode: ScoreLayoutMode): LayoutMode {
   return mode === 'horizontal' ? LayoutMode.Horizontal : LayoutMode.Page;
-}
-
-/**
- * Garante cabeças de nota padrão em articulações de percussão importadas sem `<notehead>`
- * explícito (comum em MusicXML), evitando notas renderizadas com largura zero.
- */
-export function ensurePercussionNoteHeads(track: {
-  readonly percussionArticulations: ReadonlyArray<{
-    noteHeadDefault: model.MusicFontSymbol;
-    noteHeadHalf: model.MusicFontSymbol;
-    noteHeadWhole: model.MusicFontSymbol;
-  }>;
-}): void {
-  for (const articulation of track.percussionArticulations) {
-    if (articulation.noteHeadDefault < 0) {
-      articulation.noteHeadDefault = model.MusicFontSymbol.NoteheadBlack;
-    }
-    if (articulation.noteHeadHalf < 0) {
-      articulation.noteHeadHalf = model.MusicFontSymbol.NoteheadHalf;
-    }
-    if (articulation.noteHeadWhole < 0) {
-      articulation.noteHeadWhole = model.MusicFontSymbol.NoteheadWhole;
-    }
-  }
 }
 
 /** Encapsula o ciclo de vida, renderização e sintetizador alphaSynth do AlphaTabApi no DOM. */
@@ -58,7 +39,7 @@ export class AlphaTabAdapter {
     const settings = new Settings();
     settings.core.fontDirectory = `${import.meta.env.BASE_URL}font/`;
     settings.core.useWorkers = true;
-    settings.core.enableLazyLoading = false;
+    settings.core.enableLazyLoading = true;
     settings.core.includeNoteBounds = true;
     settings.display.layoutMode = toAlphaTabLayoutMode(initialOptions?.layoutMode ?? 'page');
     settings.display.scale = initialOptions?.scale ?? 1.0;
@@ -77,9 +58,16 @@ export class AlphaTabAdapter {
     this.api.countInVolume = 0;
   }
 
-  /** Carrega os bytes de um arquivo .gp ou .musicxml/.mxl no renderizador. */
+  /** Carrega os bytes de um arquivo .gp ou .musicxml/.mxl, normaliza a bateria e renderiza. */
   loadBytes(bytes: Uint8Array): void {
-    this.api.load(bytes);
+    const score = importer.ScoreLoader.loadScoreFromBytes(bytes, this.api.settings);
+    normalizeDrumScore(score, this.api.settings);
+    const defaultTrackIndex = findDefaultDrumTrackIndex(extractTrackSummaries(score));
+    const defaultTrack = score.tracks[defaultTrackIndex];
+    if (defaultTrack) {
+      ensurePercussionNoteHeads(defaultTrack);
+    }
+    this.api.renderScore(score, [defaultTrackIndex]);
   }
 
   /** Renderiza exclusivamente a faixa selecionada da partitura carregada. */

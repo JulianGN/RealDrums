@@ -88,14 +88,26 @@ const EMPTY_SUMMARY: TimingSessionSummary = {
 const EMPTY_EVALUATIONS: ReadonlyMap<string, NoteEvaluation> = new Map();
 
 function findMeasureIndexAtTime(timeline: ScoreTimeline, scoreTimeMs: number): number {
+  const measures = timeline.measures;
+  if (measures.length === 0) {
+    return 0;
+  }
+
+  let low = 0;
+  let high = measures.length - 1;
   let result = 0;
-  for (const measure of timeline.measures) {
-    if (measure.startTimeMs <= scoreTimeMs + 1) {
+
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const measure = measures[mid];
+    if (measure && measure.startTimeMs <= scoreTimeMs + 1) {
       result = measure.measureIndex;
+      low = mid + 1;
     } else {
-      break;
+      high = mid - 1;
     }
   }
+
   return result;
 }
 
@@ -253,8 +265,9 @@ export function usePracticeSession({
   const cursorListenersRef = useRef<Set<CursorFrameListener>>(new Set());
   const rafIdRef = useRef<number | null>(null);
   const startRafLoopRef = useRef<() => void>(() => {});
-  const lastUiTimeBucketRef = useRef<number>(-1);
   const lastUiMeasureRef = useRef<number>(-1);
+  const pendingMissFlushRef = useRef<boolean>(false);
+  const lastMissFlushAtRef = useRef<number>(0);
 
   timelineRef.current = timeline;
   visualLayoutRef.current = visualLayout;
@@ -365,6 +378,8 @@ export function usePracticeSession({
   }, []);
 
   const syncSummaryFromEvaluator = useCallback(() => {
+    pendingMissFlushRef.current = false;
+    lastMissFlushAtRef.current = performance.now();
     const evaluator = evaluatorRef.current;
     if (!evaluator) {
       setSummary(EMPTY_SUMMARY);
@@ -372,7 +387,7 @@ export function usePracticeSession({
       return;
     }
     setSummary(evaluator.getSummary());
-    setEvaluations(new Map(evaluator.getAllEvaluations()));
+    setEvaluations(evaluator.getAllEvaluations());
     setEvaluationVersion((prev) => prev + 1);
   }, []);
 
@@ -436,9 +451,12 @@ export function usePracticeSession({
     setPlaybackState('paused');
 
     const pausedMs = clock.getCurrentScoreTimeMs();
+    if (pendingMissFlushRef.current) {
+      syncSummaryFromEvaluator();
+    }
     setCurrentTimeMs(pausedMs);
     emitCursorFrame(pausedMs);
-  }, [emitCursorFrame, stopRafLoop]);
+  }, [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator]);
 
   const beginPlaybackAt = useCallback(
     async (targetScoreMs: number, bars: number) => {
@@ -627,7 +645,6 @@ export function usePracticeSession({
       syncSummaryFromEvaluator();
 
       lastUiMeasureRef.current = decision.targetMeasureIndex;
-      lastUiTimeBucketRef.current = Math.floor(decision.targetScoreTimeMs / 100);
       setCurrentMeasureIndex(decision.targetMeasureIndex);
       setCurrentTimeMs(decision.targetScoreTimeMs);
       emitCursorFrame(decision.targetScoreTimeMs);
@@ -678,7 +695,6 @@ export function usePracticeSession({
       if (evaluator) {
         const missed = evaluator.advanceTime(audibleScoreTimeMs, playbackRateRef.current);
         if (missed.length > 0) {
-          syncSummaryFromEvaluator();
           const firstMissed = missed[0];
           const missedNote = firstMissed ? noteByIdRef.current.get(firstMissed.noteId) : undefined;
           if (missedNote) {
@@ -693,13 +709,12 @@ export function usePracticeSession({
               return;
             }
           }
+          pendingMissFlushRef.current = true;
         }
       }
 
-      const bucket = Math.floor(scoreTimeMs / 100);
-      if (bucket !== lastUiTimeBucketRef.current) {
-        lastUiTimeBucketRef.current = bucket;
-        setCurrentTimeMs(scoreTimeMs);
+      if (pendingMissFlushRef.current && performance.now() - lastMissFlushAtRef.current >= 200) {
+        syncSummaryFromEvaluator();
       }
 
       const activeLoop = playbackLoopRef.current;
@@ -749,7 +764,6 @@ export function usePracticeSession({
             rewindPolicyRef.current.reset();
 
             lastUiMeasureRef.current = startMeasure.measureIndex;
-            lastUiTimeBucketRef.current = Math.floor(startMeasure.startTimeMs / 100);
             setCurrentMeasureIndex(startMeasure.measureIndex);
             setCurrentTimeMs(startMeasure.startTimeMs);
             emitCursorFrame(clock.getAudibleScoreTimeMs());
@@ -769,6 +783,9 @@ export function usePracticeSession({
         metronomeRef.current?.stop();
         backingTrackRef.current?.stop();
         rewindPolicyRef.current.reset();
+        if (pendingMissFlushRef.current) {
+          syncSummaryFromEvaluator();
+        }
         playbackStateRef.current = 'stopped';
         setPlaybackState('stopped');
         setCurrentMeasureIndex(0);
@@ -806,7 +823,7 @@ export function usePracticeSession({
     setCurrentMeasureIndex(0);
     setCurrentTimeMs(0);
     lastUiMeasureRef.current = 0;
-    lastUiTimeBucketRef.current = 0;
+    pendingMissFlushRef.current = false;
 
     if (!timeline) {
       noteByIdRef.current = new Map();
@@ -944,7 +961,7 @@ export function usePracticeSession({
     setCurrentMeasureIndex(0);
     setCurrentTimeMs(0);
     lastUiMeasureRef.current = 0;
-    lastUiTimeBucketRef.current = 0;
+    pendingMissFlushRef.current = false;
     syncSummaryFromEvaluator();
     emitCursorFrame(0);
   }, [emitCursorFrame, stopRafLoop, syncSummaryFromEvaluator]);
@@ -984,7 +1001,6 @@ export function usePracticeSession({
       syncSummaryFromEvaluator();
 
       lastUiMeasureRef.current = measure.measureIndex;
-      lastUiTimeBucketRef.current = Math.floor(measure.startTimeMs / 100);
       setCurrentMeasureIndex(measure.measureIndex);
       setCurrentTimeMs(measure.startTimeMs);
       emitCursorFrame(measure.startTimeMs);
@@ -1262,7 +1278,8 @@ export function usePracticeSession({
 
   const setLoopRange = useCallback(
     (startMeasureIndex: number, endMeasureIndex: number) => {
-      const maxIndex = Math.max(0, (timelineRef.current?.measures.length ?? 1) - 1);
+      const activeTimeline = timelineRef.current;
+      const maxIndex = Math.max(0, (activeTimeline?.measures.length ?? 1) - 1);
       const rawStart = Math.min(maxIndex, Math.max(0, startMeasureIndex));
       const rawEnd = Math.min(maxIndex, Math.max(0, endMeasureIndex));
       const start = Math.min(rawStart, rawEnd);
@@ -1274,6 +1291,22 @@ export function usePracticeSession({
       };
       playbackLoopRef.current = next;
       setPlaybackLoop(next);
+
+      if (playbackStateRef.current === 'playing' && activeTimeline) {
+        const startMeasure = activeTimeline.getMeasure(start);
+        const endMeasure = activeTimeline.getMeasure(end);
+        const currentScoreMs = masterClockRef.current?.getCurrentScoreTimeMs();
+        if (
+          startMeasure &&
+          endMeasure &&
+          currentScoreMs !== undefined &&
+          currentScoreMs >= startMeasure.startTimeMs &&
+          currentScoreMs < endMeasure.startTimeMs + endMeasure.durationMs
+        ) {
+          return;
+        }
+      }
+
       seekToMeasure(start);
     },
     [seekToMeasure],

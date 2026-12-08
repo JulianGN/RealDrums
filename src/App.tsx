@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDrumInput } from './application/useDrumInput.ts';
 import { usePracticeSession } from './application/usePracticeSession.ts';
 import { usePwaStatus } from './application/usePwaStatus.ts';
@@ -128,34 +128,81 @@ export function App() {
     play,
   ]);
 
-  const connectedDeviceCount = midiState.devices.filter(
-    (device) => device.state === 'connected',
-  ).length;
+  const connectedDeviceCount = useMemo(
+    () => midiState.devices.filter((device) => device.state === 'connected').length,
+    [midiState.devices],
+  );
 
-  const loopRange =
-    practiceSession.playbackLoop.mode === 'measure' || practiceSession.playbackLoop.mode === 'range'
-      ? {
-          startMeasureIndex: practiceSession.playbackLoop.startMeasureIndex,
-          endMeasureIndex: practiceSession.playbackLoop.endMeasureIndex,
-        }
-      : practiceSession.rewindConfig.enabled &&
-          practiceSession.rewindConfig.mode === 'passage' &&
-          practiceSession.rewindConfig.passageStrategy === 'loop_ab'
-        ? {
-            startMeasureIndex: practiceSession.rewindConfig.loopStartMeasureIndex,
-            endMeasureIndex: practiceSession.rewindConfig.loopEndMeasureIndex,
-          }
-        : null;
+  const {
+    playbackLoop,
+    rewindConfig,
+    setLoopAll,
+    setLoopMeasure,
+    setLoopNone,
+    currentMeasureIndex,
+  } = practiceSession;
 
-  const handleToggleQuickLoop = () => {
-    if (practiceSession.playbackLoop.mode === 'none') {
-      practiceSession.setLoopAll();
-    } else if (practiceSession.playbackLoop.mode === 'all') {
-      practiceSession.setLoopMeasure(practiceSession.currentMeasureIndex);
-    } else {
-      practiceSession.setLoopNone();
+  const loopRange = useMemo(() => {
+    if (playbackLoop.mode === 'measure' || playbackLoop.mode === 'range') {
+      return {
+        startMeasureIndex: playbackLoop.startMeasureIndex,
+        endMeasureIndex: playbackLoop.endMeasureIndex,
+      };
     }
-  };
+    if (
+      rewindConfig.enabled &&
+      rewindConfig.mode === 'passage' &&
+      rewindConfig.passageStrategy === 'loop_ab'
+    ) {
+      return {
+        startMeasureIndex: rewindConfig.loopStartMeasureIndex,
+        endMeasureIndex: rewindConfig.loopEndMeasureIndex,
+      };
+    }
+    return null;
+  }, [playbackLoop, rewindConfig]);
+
+  const handleToggleQuickLoop = useCallback(() => {
+    if (playbackLoop.mode === 'none') {
+      setLoopAll();
+    } else if (playbackLoop.mode === 'all') {
+      setLoopMeasure(currentMeasureIndex);
+    } else {
+      setLoopNone();
+    }
+  }, [playbackLoop.mode, currentMeasureIndex, setLoopAll, setLoopMeasure, setLoopNone]);
+
+  const { loadFile } = scoreSession;
+  const handleDropFile = useCallback(
+    (file: File) => {
+      void loadFile(file);
+    },
+    [loadFile],
+  );
+
+  const handlePlay = useCallback(() => {
+    void play();
+  }, [play]);
+
+  const handleExitReadingMode = useCallback(() => {
+    setReadingMode(false);
+  }, []);
+
+  const handleEnterReadingMode = useCallback(() => {
+    setReadingMode(true);
+  }, []);
+
+  const handleToggleInspector = useCallback(() => {
+    setIsInspectorOpen((prev) => !prev);
+  }, []);
+
+  const handleReconnectMidi = useCallback(() => {
+    void connectMidi();
+  }, [connectMidi]);
+
+  const handleInstallPwa = useCallback(() => {
+    void pwa.promptInstall();
+  }, [pwa]);
 
   const showPlatformBanner =
     !platformNoticeDismissed &&
@@ -170,17 +217,13 @@ export function App() {
           onSelectTab={setActiveTab}
           status={midiState.status}
           connectedDeviceCount={connectedDeviceCount}
-          onReconnect={() => {
-            void connectMidi();
-          }}
+          onReconnect={handleReconnectMidi}
           canInstallPwa={pwa.canInstall}
           isOffline={pwa.isOffline}
           isOfflineReady={pwa.isOfflineReady}
           canEnterReadingMode={activeTab === 'score' && isScoreReady}
-          onInstallPwa={() => {
-            void pwa.promptInstall();
-          }}
-          onEnterReadingMode={() => setReadingMode(true)}
+          onInstallPwa={handleInstallPwa}
+          onEnterReadingMode={handleEnterReadingMode}
         />
       ) : null}
 
@@ -267,15 +310,13 @@ export function App() {
               zoomScale={scoreSession.zoomScale}
               mappingMode={scoreSession.mappingMode}
               isInspectorOpen={isInspectorOpen}
-              onSelectFile={(file) => {
-                void scoreSession.loadFile(file);
-              }}
+              onSelectFile={handleDropFile}
               onLoadSample={scoreSession.loadSampleScore}
               onSelectTrack={scoreSession.selectTrack}
               onChangeLayoutMode={scoreSession.setLayoutMode}
               onChangeZoomScale={scoreSession.setZoomScale}
               onChangeMappingMode={scoreSession.setMappingMode}
-              onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
+              onToggleInspector={handleToggleInspector}
             />
           ) : null}
 
@@ -307,11 +348,10 @@ export function App() {
               rewindBanner={practiceSession.rewindBanner}
               playbackLoop={practiceSession.playbackLoop}
               summary={practiceSession.summary}
+              subscribeToCursorFrame={practiceSession.subscribeToCursorFrame}
               compactMode={isReadingModeActive}
-              onExitReadingMode={() => setReadingMode(false)}
-              onPlay={() => {
-                void practiceSession.play();
-              }}
+              onExitReadingMode={handleExitReadingMode}
+              onPlay={handlePlay}
               onPause={practiceSession.pause}
               onStop={practiceSession.stop}
               onChangeCountInBars={practiceSession.setCountInBars}
@@ -331,6 +371,9 @@ export function App() {
               onUpdateRewindConfig={practiceSession.updateRewindConfig}
               onDismissRewindBanner={practiceSession.dismissRewindBanner}
               onToggleQuickLoop={handleToggleQuickLoop}
+              onSetLoopNone={practiceSession.setLoopNone}
+              onSetLoopAll={practiceSession.setLoopAll}
+              onSetLoopRange={practiceSession.setLoopRange}
             />
           ) : null}
 
@@ -346,6 +389,7 @@ export function App() {
             evaluationVersion={practiceSession.evaluationVersion}
             loopRange={loopRange}
             playbackLoopMode={practiceSession.playbackLoop.mode}
+            currentMeasureIndex={practiceSession.currentMeasureIndex}
             countInProgress={practiceSession.countInProgress}
             isPlaying={practiceSession.playbackState === 'playing'}
             subscribeToCursorFrame={practiceSession.subscribeToCursorFrame}
@@ -354,9 +398,7 @@ export function App() {
             onSetLoopRange={practiceSession.setLoopRange}
             onSetLoopAll={practiceSession.setLoopAll}
             onClearLoop={practiceSession.setLoopNone}
-            onDropFile={(file) => {
-              void scoreSession.loadFile(file);
-            }}
+            onDropFile={handleDropFile}
             onLoadSample={scoreSession.loadSampleScore}
           />
 
@@ -365,7 +407,7 @@ export function App() {
           ) : null}
         </div>
 
-        <div className={activeTab === 'pads' ? 'block' : 'hidden'}>
+        {activeTab === 'pads' ? (
           <PadMappingPanel
             padMapping={userSettings.padMapping}
             settings={userSettings.settings}
@@ -378,35 +420,37 @@ export function App() {
             onExportProfileJson={userSettings.exportProfileJson}
             onImportProfileJson={userSettings.importProfileJson}
           />
-        </div>
+        ) : null}
 
-        <div className={activeTab === 'midi' ? 'grid gap-6 lg:grid-cols-12' : 'hidden'}>
-          <div className="flex flex-col gap-6 lg:col-span-7">
-            <MidiStatusPanel
-              padMapping={userSettings.padMapping}
-              midiState={midiState}
-              selectedDeviceId={selectedDeviceId}
-              retriggerWindowMs={retriggerWindowMs}
-              platformSupport={platformSupport}
-              onSelectDevice={selectDevice}
-              onChangeRetriggerWindowMs={updateRetriggerWindowMs}
-            />
+        {activeTab === 'midi' ? (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="flex flex-col gap-6 lg:col-span-7">
+              <MidiStatusPanel
+                padMapping={userSettings.padMapping}
+                midiState={midiState}
+                selectedDeviceId={selectedDeviceId}
+                retriggerWindowMs={retriggerWindowMs}
+                platformSupport={platformSupport}
+                onSelectDevice={selectDevice}
+                onChangeRetriggerWindowMs={updateRetriggerWindowMs}
+              />
 
-            <DrumSimulatorGrid
-              padMapping={userSettings.padMapping}
-              activePieces={activePieces}
-              keyboardEnabled={keyboardEnabled}
-              simulatedVelocity={simulatedVelocity}
-              onToggleKeyboard={setKeyboardEnabled}
-              onChangeVelocity={setSimulatedVelocity}
-              onTriggerPad={(piece) => triggerSimulatedHit(piece, 'pad-ui')}
-            />
+              <DrumSimulatorGrid
+                padMapping={userSettings.padMapping}
+                activePieces={activePieces}
+                keyboardEnabled={keyboardEnabled}
+                simulatedVelocity={simulatedVelocity}
+                onToggleKeyboard={setKeyboardEnabled}
+                onChangeVelocity={setSimulatedVelocity}
+                onTriggerPad={(piece) => triggerSimulatedHit(piece, 'pad-ui')}
+              />
+            </div>
+
+            <div className="lg:col-span-5">
+              <HitFeedTable feedItems={feedItems} stats={stats} onClear={clearFeed} />
+            </div>
           </div>
-
-          <div className="lg:col-span-5">
-            <HitFeedTable feedItems={feedItems} stats={stats} onClear={clearFeed} />
-          </div>
-        </div>
+        ) : null}
       </main>
     </div>
   );

@@ -226,10 +226,6 @@ export function useScoreSession(options?: UseScoreSessionOptions): UseScoreSessi
       }
 
       applyAllMixerChannelsToAdapter(initialChannels);
-
-      if (trackSummaries.length > 1) {
-        adapter.renderTrack(score, defaultTrackIndex);
-      }
     });
 
     const syncVisualLayout = () => {

@@ -174,6 +174,46 @@ export function buildScoreVisualLayout(
   };
 }
 
+/** Normaliza e limita um intervalo de compassos (0-based) para seleção de loop. */
+export function normalizeLoopMeasureRange(
+  startMeasureIndex: number,
+  endMeasureIndex: number,
+  totalMeasures: number,
+): { readonly startMeasureIndex: number; readonly endMeasureIndex: number } | null {
+  if (!Number.isFinite(totalMeasures) || totalMeasures <= 0) {
+    return null;
+  }
+
+  const maxIndex = Math.floor(totalMeasures) - 1;
+  if (maxIndex < 0) {
+    return null;
+  }
+
+  const safeStart = Number.isFinite(startMeasureIndex) ? Math.round(startMeasureIndex) : 0;
+  const safeEnd = Number.isFinite(endMeasureIndex) ? Math.round(endMeasureIndex) : safeStart;
+  const clampedStart = Math.min(maxIndex, Math.max(0, safeStart));
+  const clampedEnd = Math.min(maxIndex, Math.max(0, safeEnd));
+
+  return {
+    startMeasureIndex: Math.min(clampedStart, clampedEnd),
+    endMeasureIndex: Math.max(clampedStart, clampedEnd),
+  };
+}
+
+/** Retorna a caixa visual do compasso que contém a coordenada (x, y), ou null. */
+export function findMeasureBoxAtPoint(
+  measureBoxes: readonly MeasureVisualBox[],
+  x: number,
+  y: number,
+): MeasureVisualBox | null {
+  for (const box of measureBoxes) {
+    if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+      return box;
+    }
+  }
+  return null;
+}
+
 /** Calcula a posição X/Y/altura do cursor interpolada suavemente pelo tick atual. */
 export function computeCursorGeometry(
   layout: ScoreVisualLayout | null,
@@ -198,13 +238,17 @@ export function computeCursorGeometry(
     };
   }
 
+  let low = 0;
+  let high = anchors.length - 1;
   let activeIndex = 0;
-  for (let index = 0; index < anchors.length; index += 1) {
-    const candidate = anchors[index];
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const candidate = anchors[mid];
     if (candidate && candidate.tick <= currentTick) {
-      activeIndex = index;
+      activeIndex = mid;
+      low = mid + 1;
     } else {
-      break;
+      high = mid - 1;
     }
   }
 

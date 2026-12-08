@@ -1,5 +1,5 @@
 import { ArrowRightToLine, Brackets, FolderOpen, Music2, Repeat, Repeat1, X } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   CountInProgress,
   CursorFrameListener,
@@ -31,6 +31,7 @@ interface ScoreViewportProps {
   readonly evaluationVersion: number;
   readonly loopRange: LoopMeasureRange | null;
   readonly playbackLoopMode: PlaybackLoopMode;
+  readonly currentMeasureIndex: number;
   readonly countInProgress: CountInProgress | null;
   readonly isPlaying: boolean;
   readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
@@ -48,7 +49,7 @@ interface MeasurePopoverState {
   readonly anchor: MeasureAnchorRect;
 }
 
-export function ScoreViewport({
+export const ScoreViewport = memo(function ScoreViewport({
   containerRef,
   status,
   layoutMode,
@@ -60,6 +61,7 @@ export function ScoreViewport({
   evaluationVersion,
   loopRange,
   playbackLoopMode,
+  currentMeasureIndex,
   countInProgress,
   isPlaying,
   subscribeToCursorFrame,
@@ -73,9 +75,26 @@ export function ScoreViewport({
 }: ScoreViewportProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [measurePopover, setMeasurePopover] = useState<MeasurePopoverState | null>(null);
   const [rangeStartDraft, setRangeStartDraft] = useState<number | null>(null);
+
+  const handleOpenMeasurePopover = useCallback(
+    (measureIndex: number, anchor: MeasureAnchorRect) => {
+      setMeasurePopover({ measureIndex, anchor });
+    },
+    [],
+  );
+
+  const handleSelectLoopRange = useCallback(
+    (startMeasureIndex: number, endMeasureIndex: number) => {
+      onSetLoopRange(startMeasureIndex, endMeasureIndex);
+      setRangeStartDraft(null);
+      setMeasurePopover(null);
+    },
+    [onSetLoopRange],
+  );
 
   useEffect(() => {
     if (isPlaying) {
@@ -201,24 +220,28 @@ export function ScoreViewport({
 
       <div className={status === 'empty' ? 'invisible h-0 overflow-hidden' : 'block'}>
         <div
+          ref={scrollContainerRef}
           className={`bg-white py-3 text-neutral-900 sm:py-5 ${
             layoutMode === 'horizontal' ? 'overflow-x-auto' : 'overflow-x-hidden'
           }`}
         >
           <div className={`relative w-full ${status === 'empty' ? 'h-0' : 'min-h-[320px]'}`}>
-            <div ref={containerRef} className="w-full" />
+            <div ref={containerRef} className="w-full [contain:layout_style]" />
             <ScoreOverlayRenderer
               visualLayout={visualLayout}
               timeline={timeline}
               evaluations={evaluations}
               evaluationVersion={evaluationVersion}
               loopRange={loopRange}
+              draftRangeStartMeasure={rangeStartDraft}
+              currentMeasureIndex={currentMeasureIndex}
               countInProgress={countInProgress}
               subscribeToCursorFrame={subscribeToCursorFrame}
               isPlaying={isPlaying}
-              onClickMeasure={(measureIndex, anchor) => {
-                setMeasurePopover({ measureIndex, anchor });
-              }}
+              layoutMode={layoutMode}
+              scrollContainerRef={scrollContainerRef}
+              onClickMeasure={handleOpenMeasurePopover}
+              onSelectLoopRange={handleSelectLoopRange}
             />
 
             {measurePopover ? (
@@ -347,17 +370,27 @@ export function ScoreViewport({
               Fora / Miss
             </span>
             {rangeStartDraft !== null ? (
-              <span className="font-medium text-cyan-700">
-                Início (A) marcado no Compasso {rangeStartDraft + 1}: clique no compasso final (B)
+              <span className="inline-flex items-center gap-2 font-medium text-cyan-700">
+                <span>
+                  Início (A) marcado no Compasso {rangeStartDraft + 1}: clique no compasso final (B)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRangeStartDraft(null)}
+                  className="cursor-pointer rounded border border-cyan-600/30 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-700 hover:bg-cyan-50"
+                >
+                  Cancelar
+                </button>
               </span>
             ) : null}
           </div>
           <span>
-            Clique no compasso para opções e loop · Espaço (Tocar/Pausar) · B/V (Bumbo) · F/J
-            (Caixa) · D (Chimbal) · E (HH Aberto) · U (Crash)
+            Arraste sobre os compassos para criar loop · Shift+clique estende o trecho · Clique para
+            opções · Espaço (Tocar/Pausar) · B/V (Bumbo) · F/J (Caixa) · D (Chimbal) · E (HH Aberto)
+            · U (Crash)
           </span>
         </div>
       </div>
     </section>
   );
-}
+});

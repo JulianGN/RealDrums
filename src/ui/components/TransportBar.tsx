@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Brackets,
   Headphones,
   ListMusic,
   Minimize2,
@@ -16,13 +17,14 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BackingTrackChannelState,
   SoundFontLoadStatus,
 } from '../../application/backingTrackTypes.ts';
 import type {
   CountInProgress,
+  CursorFrameListener,
   PlaybackLoopState,
   PracticePlaybackState,
   RewindBannerState,
@@ -34,6 +36,7 @@ import type {
   RewindPolicyConfig,
 } from '../../domain/timing/rewindPolicy.ts';
 import type { TimingSessionSummary } from '../../domain/timing/timingEvaluator.ts';
+import { normalizeLoopMeasureRange } from '../../infrastructure/score/scoreVisualLayout.ts';
 
 interface TransportBarProps {
   readonly disabled: boolean;
@@ -62,6 +65,7 @@ interface TransportBarProps {
   readonly rewindBanner: RewindBannerState | null;
   readonly playbackLoop: PlaybackLoopState;
   readonly summary: TimingSessionSummary;
+  readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
   readonly compactMode?: boolean;
   readonly onExitReadingMode?: () => void;
   readonly onPlay: () => void;
@@ -84,6 +88,9 @@ interface TransportBarProps {
   readonly onUpdateRewindConfig: (partial: Partial<RewindPolicyConfig>) => void;
   readonly onDismissRewindBanner: () => void;
   readonly onToggleQuickLoop: () => void;
+  readonly onSetLoopNone: () => void;
+  readonly onSetLoopAll: () => void;
+  readonly onSetLoopRange: (startMeasureIndex: number, endMeasureIndex: number) => void;
 }
 
 function formatClockMs(ms: number): string {
@@ -124,7 +131,41 @@ function formatLastHitLabel(summary: TimingSessionSummary): {
   return { text: `${signed} Atrasado`, toneClass: 'text-amber-700' };
 }
 
-export function TransportBar({
+const PlaybackClockDisplay = memo(function PlaybackClockDisplay({
+  initialTimeMs,
+  subscribeToCursorFrame,
+}: {
+  readonly initialTimeMs: number;
+  readonly subscribeToCursorFrame: (listener: CursorFrameListener) => () => void;
+}) {
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  const lastBucketRef = useRef<number>(Math.floor(Math.max(0, initialTimeMs) / 100));
+
+  useEffect(() => {
+    lastBucketRef.current = Math.floor(Math.max(0, initialTimeMs) / 100);
+    if (spanRef.current) {
+      spanRef.current.textContent = formatClockMs(initialTimeMs);
+    }
+  }, [initialTimeMs]);
+
+  useEffect(() => {
+    return subscribeToCursorFrame((frame) => {
+      const safeMs = Math.max(0, frame.scoreTimeMs);
+      const bucket = Math.floor(safeMs / 100);
+      if (bucket === lastBucketRef.current) {
+        return;
+      }
+      lastBucketRef.current = bucket;
+      if (spanRef.current) {
+        spanRef.current.textContent = formatClockMs(safeMs);
+      }
+    });
+  }, [subscribeToCursorFrame]);
+
+  return <span ref={spanRef}>{formatClockMs(initialTimeMs)}</span>;
+});
+
+export const TransportBar = memo(function TransportBar({
   disabled,
   playbackState,
   countInBars,
@@ -151,6 +192,7 @@ export function TransportBar({
   rewindBanner,
   playbackLoop,
   summary,
+  subscribeToCursorFrame,
   compactMode = false,
   onExitReadingMode,
   onPlay,
@@ -173,16 +215,63 @@ export function TransportBar({
   onUpdateRewindConfig,
   onDismissRewindBanner,
   onToggleQuickLoop,
+  onSetLoopNone,
+  onSetLoopAll,
+  onSetLoopRange,
 }: TransportBarProps) {
   const [showCalibration, setShowCalibration] = useState(false);
   const [showRewindSettings, setShowRewindSettings] = useState(false);
   const [showMixer, setShowMixer] = useState(false);
+  const [showLoopSettings, setShowLoopSettings] = useState(false);
+
+  const maxMeasureIndex = Math.max(0, totalMeasures - 1);
+  const isRangeLoop = playbackLoop.mode === 'measure' || playbackLoop.mode === 'range';
+  const [loopStartDraft, setLoopStartDraft] = useState<number>(
+    isRangeLoop ? playbackLoop.startMeasureIndex : Math.min(maxMeasureIndex, currentMeasureIndex),
+  );
+  const [loopEndDraft, setLoopEndDraft] = useState<number>(
+    isRangeLoop ? playbackLoop.endMeasureIndex : Math.min(maxMeasureIndex, currentMeasureIndex),
+  );
+
+  useEffect(() => {
+    if (playbackLoop.mode === 'measure' || playbackLoop.mode === 'range') {
+      setLoopStartDraft(Math.min(maxMeasureIndex, Math.max(0, playbackLoop.startMeasureIndex)));
+      setLoopEndDraft(Math.min(maxMeasureIndex, Math.max(0, playbackLoop.endMeasureIndex)));
+    } else if (!showLoopSettings) {
+      const clampedCurrent = Math.min(maxMeasureIndex, Math.max(0, currentMeasureIndex));
+      setLoopStartDraft(clampedCurrent);
+      setLoopEndDraft(clampedCurrent);
+    }
+  }, [
+    playbackLoop.mode,
+    playbackLoop.startMeasureIndex,
+    playbackLoop.endMeasureIndex,
+    currentMeasureIndex,
+    maxMeasureIndex,
+    showLoopSettings,
+  ]);
+
+  const applyLoopRange = (nextStart: number, nextEnd: number) => {
+    const normalized = normalizeLoopMeasureRange(nextStart, nextEnd, totalMeasures);
+    if (!normalized) {
+      return;
+    }
+    setLoopStartDraft(normalized.startMeasureIndex);
+    setLoopEndDraft(normalized.endMeasureIndex);
+    onSetLoopRange(normalized.startMeasureIndex, normalized.endMeasureIndex);
+  };
 
   const isPlaying = playbackState === 'playing';
   const isCountingIn = playbackState === 'counting_in';
   const speedPercent = Math.round(playbackRate * 100);
   const lastHitBadge = formatLastHitLabel(summary);
-  const measureIndices = Array.from({ length: Math.max(1, totalMeasures) }, (_, index) => index);
+  const measureIndices = useMemo(
+    () =>
+      showRewindSettings
+        ? Array.from({ length: Math.max(1, totalMeasures) }, (_, index) => index)
+        : [],
+    [showRewindSettings, totalMeasures],
+  );
 
   return (
     <section className="border-b border-neutral-100 bg-white py-2.5">
@@ -232,7 +321,11 @@ export function TransportBar({
             </strong>
             /{totalMeasures}
             <span className="mx-1.5 text-neutral-300">·</span>
-            {formatClockMs(currentTimeMs)} / {formatClockMs(totalDurationMs)}
+            <PlaybackClockDisplay
+              initialTimeMs={currentTimeMs}
+              subscribeToCursorFrame={subscribeToCursorFrame}
+            />{' '}
+            / {formatClockMs(totalDurationMs)}
           </span>
         </div>
 
@@ -410,6 +503,19 @@ export function TransportBar({
                       : `Comp. ${playbackLoop.startMeasureIndex + 1}-${playbackLoop.endMeasureIndex + 1}`}
               </span>
             </button>
+            {!compactMode ? (
+              <button
+                type="button"
+                onClick={() => setShowLoopSettings((prev) => !prev)}
+                title="Configurar trecho de loop"
+                aria-label="Configurar trecho de loop"
+                className={`cursor-pointer p-1 transition ${
+                  showLoopSettings ? 'text-cyan-900' : 'text-cyan-700 hover:text-cyan-900'
+                }`}
+              >
+                <Brackets className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1">
@@ -545,6 +651,164 @@ export function TransportBar({
             ) : null}
             <span className={`font-semibold ${lastHitBadge.toneClass}`}>{lastHitBadge.text}</span>
           </div>
+        </div>
+      ) : null}
+
+      {!compactMode && showLoopSettings ? (
+        <div className="mt-3 flex flex-col gap-3 border-t border-neutral-100 pt-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-neutral-800">Trecho em loop</span>
+              <div className="flex items-center gap-1 rounded-md border border-neutral-200 p-0.5">
+                <button
+                  type="button"
+                  onClick={onSetLoopNone}
+                  className={`cursor-pointer rounded px-2 py-1 font-medium transition ${
+                    playbackLoop.mode === 'none'
+                      ? 'bg-neutral-900 text-white'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  Desligado
+                </button>
+                <button
+                  type="button"
+                  onClick={onSetLoopAll}
+                  className={`cursor-pointer rounded px-2 py-1 font-medium transition ${
+                    playbackLoop.mode === 'all'
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  Partitura toda
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyLoopRange(loopStartDraft, loopEndDraft)}
+                  className={`cursor-pointer rounded px-2 py-1 font-medium transition ${
+                    playbackLoop.mode === 'measure' || playbackLoop.mode === 'range'
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-neutral-600 hover:text-neutral-900'
+                  }`}
+                >
+                  Trecho
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-neutral-500">Do compasso</span>
+                <button
+                  type="button"
+                  disabled={loopStartDraft <= 0}
+                  onClick={() =>
+                    applyLoopRange(loopStartDraft - 1, Math.max(loopStartDraft - 1, loopEndDraft))
+                  }
+                  aria-label="Diminuir compasso inicial do loop"
+                  className="h-6 w-6 cursor-pointer rounded border border-neutral-200 font-mono text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  -
+                </button>
+                <input
+                  aria-label="Compasso inicial do loop"
+                  type="number"
+                  min={1}
+                  max={Math.max(1, totalMeasures)}
+                  value={loopStartDraft + 1}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value);
+                    if (!Number.isFinite(parsed)) {
+                      return;
+                    }
+                    const nextStart = Math.round(parsed) - 1;
+                    applyLoopRange(nextStart, Math.max(nextStart, loopEndDraft));
+                  }}
+                  className="w-12 border-b border-neutral-200 bg-white py-0.5 text-center font-mono text-neutral-900 outline-none focus:border-cyan-600"
+                />
+                <button
+                  type="button"
+                  disabled={loopStartDraft >= maxMeasureIndex}
+                  onClick={() =>
+                    applyLoopRange(loopStartDraft + 1, Math.max(loopStartDraft + 1, loopEndDraft))
+                  }
+                  aria-label="Aumentar compasso inicial do loop"
+                  className="h-6 w-6 cursor-pointer rounded border border-neutral-200 font-mono text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  +
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-neutral-500">Até o compasso</span>
+                <button
+                  type="button"
+                  disabled={loopEndDraft <= loopStartDraft}
+                  onClick={() => applyLoopRange(loopStartDraft, loopEndDraft - 1)}
+                  aria-label="Diminuir compasso final do loop"
+                  className="h-6 w-6 cursor-pointer rounded border border-neutral-200 font-mono text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  -
+                </button>
+                <input
+                  aria-label="Compasso final do loop"
+                  type="number"
+                  min={loopStartDraft + 1}
+                  max={Math.max(1, totalMeasures)}
+                  value={loopEndDraft + 1}
+                  onChange={(event) => {
+                    const parsed = Number(event.target.value);
+                    if (!Number.isFinite(parsed)) {
+                      return;
+                    }
+                    const nextEnd = Math.round(parsed) - 1;
+                    applyLoopRange(loopStartDraft, Math.max(loopStartDraft, nextEnd));
+                  }}
+                  className="w-12 border-b border-neutral-200 bg-white py-0.5 text-center font-mono text-neutral-900 outline-none focus:border-cyan-600"
+                />
+                <button
+                  type="button"
+                  disabled={loopEndDraft >= maxMeasureIndex}
+                  onClick={() => applyLoopRange(loopStartDraft, loopEndDraft + 1)}
+                  aria-label="Aumentar compasso final do loop"
+                  className="h-6 w-6 cursor-pointer rounded border border-neutral-200 font-mono text-neutral-700 transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  +
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {[1, 2, 4, 8].map((span) => {
+                  const targetEnd = Math.min(maxMeasureIndex, loopStartDraft + span - 1);
+                  const isSpanActive =
+                    (playbackLoop.mode === 'measure' || playbackLoop.mode === 'range') &&
+                    playbackLoop.startMeasureIndex === loopStartDraft &&
+                    playbackLoop.endMeasureIndex === targetEnd;
+
+                  return (
+                    <button
+                      key={`loop-span-${span}`}
+                      type="button"
+                      disabled={totalMeasures < 1}
+                      onClick={() => applyLoopRange(loopStartDraft, targetEnd)}
+                      className={`cursor-pointer rounded border px-2 py-1 font-mono text-[11px] transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        isSpanActive
+                          ? 'border-cyan-600 bg-cyan-50 font-semibold text-cyan-700'
+                          : 'border-neutral-200 text-neutral-600 hover:border-neutral-300 hover:text-neutral-900'
+                      }`}
+                    >
+                      {span} comp.
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-neutral-500">
+            Dica: arraste diretamente sobre os compassos da partitura ou use Shift+clique para
+            selecionar vários compassos.
+          </p>
         </div>
       ) : null}
 
@@ -946,4 +1210,4 @@ export function TransportBar({
       ) : null}
     </section>
   );
-}
+});

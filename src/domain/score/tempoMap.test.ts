@@ -36,6 +36,27 @@ describe('TempoMap', () => {
     expect(tempoMap.msToTick(3250)).toBe(4800);
   });
 
+  it('resolve corretamente fronteiras na busca binária com muitas mudanças de andamento', () => {
+    const tempoMap = TempoMap.create(960, 100, [
+      { tick: 960, bpm: 120 },
+      { tick: 1920, bpm: 150 },
+      { tick: 2880, bpm: 80 },
+      { tick: 3840, bpm: 200 },
+    ]);
+
+    expect(tempoMap.getBpmAtTick(0)).toBe(100);
+    expect(tempoMap.getBpmAtTick(959)).toBe(100);
+    expect(tempoMap.getBpmAtTick(960)).toBe(120);
+    expect(tempoMap.getBpmAtTick(2879)).toBe(150);
+    expect(tempoMap.getBpmAtTick(2880)).toBe(80);
+    expect(tempoMap.getBpmAtTick(10000)).toBe(200);
+
+    for (const tick of [0, 480, 960, 1440, 1920, 2880, 3840, 4800]) {
+      const ms = tempoMap.tickToMs(tick);
+      expect(tempoMap.msToTick(ms)).toBeCloseTo(tick, 6);
+    }
+  });
+
   it('mantém o último evento quando há mudanças duplicadas no tick 0', () => {
     const tempoMap = TempoMap.create(960, 100, [{ tick: 0, bpm: 150 }]);
     expect(tempoMap.getInitialBpm()).toBe(150);

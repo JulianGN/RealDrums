@@ -161,4 +161,86 @@ describe('TimingEvaluator', () => {
     expect(summaryAfterPartialReset.perfectCount).toBe(1);
     expect(summaryAfterPartialReset.missCount).toBe(1);
   });
+
+  it('mantém contadores incrementais consistentes após hits, misses, reset parcial e reset total', () => {
+    const evaluator = new TimingEvaluator(buildTestTimeline(), {
+      perfectWindowMs: 35,
+      toleranceWindowMs: 80,
+      captureWindowMs: 150,
+    });
+
+    // Pulso 1 (0 ms): kick perfeito (+10ms), hihat expirado -> miss
+    evaluator.evaluateHit(makeHit('h1', 'kick'), 10);
+    const missedAt300 = evaluator.advanceTime(300);
+    expect(missedAt300).toHaveLength(1);
+    expect(evaluator.getSummary()).toMatchObject({
+      totalNotes: 4,
+      evaluatedCount: 2,
+      perfectCount: 1,
+      missCount: 1,
+      accuracyPercent: 50,
+      averageDeltaMs: 10,
+    });
+
+    // Pulso 2 (500 ms): snare adiantada dentro da tolerância (-50ms)
+    evaluator.evaluateHit(makeHit('h2', 'snare'), 450);
+    expect(evaluator.getSummary()).toMatchObject({
+      evaluatedCount: 3,
+      perfectCount: 1,
+      earlyWithinCount: 1,
+      missCount: 1,
+      accuracyPercent: 66.7,
+      averageDeltaMs: -20,
+    });
+
+    // Pulso 3 (1000 ms): kick fora da tolerância (+120ms)
+    evaluator.evaluateHit(makeHit('h3', 'kick'), 1120);
+    expect(evaluator.getSummary()).toMatchObject({
+      evaluatedCount: 4,
+      perfectCount: 1,
+      earlyWithinCount: 1,
+      outOfToleranceCount: 1,
+      missCount: 1,
+      accuracyPercent: 50,
+      averageDeltaMs: 26.7,
+    });
+
+    // Reset parcial a partir de 500 ms preserva kick (0ms) e miss de hihat (0ms), limpando snare e kick 2
+    evaluator.resetFromScoreTime(500);
+    expect(evaluator.getSummary()).toMatchObject({
+      evaluatedCount: 2,
+      perfectCount: 1,
+      earlyWithinCount: 0,
+      outOfToleranceCount: 0,
+      missCount: 1,
+      accuracyPercent: 50,
+      averageDeltaMs: 10,
+    });
+
+    // Após reset parcial, advanceTime deve voltar a marcar snare (500ms) e kick 2 (1000ms) como miss
+    const missedAgain = evaluator.advanceTime(1300);
+    expect(missedAgain).toHaveLength(2);
+    expect(evaluator.getSummary()).toMatchObject({
+      evaluatedCount: 4,
+      perfectCount: 1,
+      missCount: 3,
+      accuracyPercent: 25,
+      averageDeltaMs: 10,
+    });
+
+    // Reset total zera tudo
+    evaluator.reset();
+    expect(evaluator.getSummary()).toMatchObject({
+      totalNotes: 4,
+      evaluatedCount: 0,
+      perfectCount: 0,
+      earlyWithinCount: 0,
+      lateWithinCount: 0,
+      outOfToleranceCount: 0,
+      missCount: 0,
+      extraHitCount: 0,
+      accuracyPercent: 0,
+      averageDeltaMs: null,
+    });
+  });
 });
